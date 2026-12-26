@@ -31,8 +31,22 @@ final class Clarity {
   static Saved save(
       Context context, byte[] data, boolean active, boolean portrait, boolean both, Look look)
       throws Exception {
+    return save(context, data, active, portrait, both, look, null);
+  }
+
+  static Saved save(
+      Context context,
+      byte[] data,
+      boolean active,
+      boolean portrait,
+      boolean both,
+      Look look,
+      Shot shot)
+      throws Exception {
+    boolean spatial = shot != null && shot.light != Optics.Light.OFF;
+    boolean print = shot != null && (shot.xpan || shot.frame != 0);
     boolean colored = look != null && look.active();
-    if (!active && !colored) return original(context, data, "JPEG");
+    if (!active && !colored && !spatial && !print) return original(context, data, "JPEG");
     Bitmap bmp = null;
     File temp = null;
     MediaFiles copy = null;
@@ -47,8 +61,11 @@ final class Clarity {
           || opt.outColorSpace != null && !opt.outColorSpace.isSrgb())
         return original(context, data, "Giữ gốc · kích thước / màu");
       opt.inJustDecodeBounds = false;
+      ExifInterface src = new ExifInterface(new ByteArrayInputStream(data));
+      if (shot != null) shot = shot.withExif(src);
       int strength = 0;
-      if (active) {
+      Optics.Profile profile = null;
+      if (active || spatial) {
         opt.inSampleSize = 8;
         bmp = BitmapFactory.decodeByteArray(data, 0, data.length, opt);
         int[] hist = new int[256], row = new int[bmp.getWidth()];
@@ -56,25 +73,58 @@ final class Clarity {
           bmp.getPixels(row, 0, row.length, 0, y, row.length, 1);
           for (int p : row) hist[Tone.luma(p)]++;
         }
-        strength = Tone.strength(hist, bmp.getWidth() * bmp.getHeight(), portrait);
+        int total = bmp.getWidth() * bmp.getHeight();
+        if (active) strength = Tone.strength(hist, total, portrait);
+        if (spatial) {
+          float dark =
+              Optics.darkness(
+                  shot.light,
+                  shot.night,
+                  shot.iso,
+                  shot.exposure,
+                  Tone.percentile(hist, total, 50));
+          profile = new Optics.Profile(shot.lens, dark, portrait, shot.texture);
+          strength = profile.veil(strength);
+          spatial = !profile.bypass();
+        }
         bmp.recycle();
         bmp = null;
       }
-      if (strength == 0 && !colored) return original(context, data, "Giữ gốc · không cần chỉnh");
+      if (strength == 0 && !colored && !spatial && !print)
+        return original(context, data, "Giữ gốc · không cần chỉnh");
       opt.inSampleSize = 1;
       opt.inMutable = true;
       bmp = BitmapFactory.decodeByteArray(data, 0, data.length, opt);
-      if (android.os.Build.VERSION.SDK_INT >= 34 && bmp.hasGainmap())
-        return original(context, data, "Giữ gốc · HDR");
+      if (android.os.Build.VERSION.SDK_INT >= 34 && bmp.hasGainmap()) {
+        if (!print) return original(context, data, "Giữ gốc · HDR");
+        both = true;
+        bmp.setGainmap(null);
+      }
       int w = bmp.getWidth(), h = bmp.getHeight();
       FilmCube cube = colored ? new FilmCube(look.recipe) : null;
       int[] block = new int[w * 64], map = Tone.offsets(strength);
+      int[] strip = spatial ? new int[w * 66] : null, carry = spatial ? new int[w] : null;
       for (int y = 0; y < h; y += 64) {
         int count = Math.min(64, h - y);
-        bmp.getPixels(block, 0, w, 0, y, w, count);
+        if (spatial) {
+          bmp.getPixels(strip, w, w, 0, y, w, count);
+          if (y == 0) System.arraycopy(strip, w, strip, 0, w);
+          else System.arraycopy(carry, 0, strip, 0, w);
+          if (y + count < h) bmp.getPixels(strip, (count + 1) * w, w, 0, y + count, w, 1);
+          else System.arraycopy(strip, count * w, strip, (count + 1) * w, w);
+          System.arraycopy(strip, count * w, carry, 0, w);
+          profile.rows(strip, block, w, count);
+        } else bmp.getPixels(block, 0, w, 0, y, w, count);
         if (strength > 0) for (int k = 0; k < w * count; k++) block[k] = Tone.adjust(block[k], map);
         if (colored) cube.apply(block, w * count, look.amount, look.tone, look.chroma);
         bmp.setPixels(block, 0, w, 0, y, w, count);
+      }
+      if (print) {
+        Bitmap paper =
+            FilmPrint.compose(
+                bmp, src.getAttributeInt(TAG_ORIENTATION, 1), shot, look, android.os.Build.MODEL);
+        bmp.recycle();
+        bmp = paper;
       }
       temp = File.createTempFile("netgt", ".jpg", context.getCacheDir());
       try (FileOutputStream out = new FileOutputStream(temp)) {
@@ -82,8 +132,7 @@ final class Clarity {
       }
       bmp.recycle();
       bmp = null;
-      ExifInterface src = new ExifInterface(new ByteArrayInputStream(data)),
-          dst = new ExifInterface(temp);
+      ExifInterface dst = new ExifInterface(temp);
       String[] keys = {
         TAG_ORIENTATION,
         TAG_DATETIME,
@@ -102,19 +151,40 @@ final class Clarity {
       };
       for (String key : keys)
         if (src.getAttribute(key) != null) dst.setAttribute(key, src.getAttribute(key));
+      if (print) dst.setAttribute(TAG_ORIENTATION, "1");
+      String profileTag =
+          profile == null
+              ? ""
+              : " "
+                  + profile.lens
+                  + (shot.physical ? "" : "~")
+                  + " N"
+                  + Math.round(profile.dark * 100);
+      String suffix =
+          (shot != null && shot.xpan ? "_XPAN" : "")
+              + (shot != null && shot.frame > 0 ? "_FRAME" : "")
+              + (colored ? "_" + look.code : "");
+      if (suffix.isEmpty()) suffix = profile != null ? "_GT" : "_TRONG";
       dst.setAttribute(
-          TAG_SOFTWARE, "NetGT Lab 0.2.0 D" + strength + (colored ? " " + look.metadata() : ""));
+          TAG_SOFTWARE,
+          "NetGT Lab 0.3.0 D"
+              + strength
+              + profileTag
+              + (colored ? " " + look.metadata() : "")
+              + suffix);
       dst.saveAttributes();
       File image = temp;
       String base = "NET_" + MediaFiles.stamp();
       if (both) copy = MediaFiles.save(context, "jpg", base + "_GOC", out -> out.write(data));
       return new Saved(
-          MediaFiles.save(
-              context,
-              "jpg",
-              base + (colored ? "_" + look.code : "_TRONG"),
-              out -> Files.copy(image.toPath(), out)),
-          (colored ? look.code + " · " + look.name : "Trong · " + strength)
+          MediaFiles.save(context, "jpg", base + suffix, out -> Files.copy(image.toPath(), out)),
+          (shot != null && shot.xpan ? "XPan · " : "")
+              + (colored ? look.code + " · " : "")
+              + (profile != null
+                  ? (shot.physical ? "" : "≈")
+                      + Shot.label(profile.lens)
+                      + (profile.dark > .5f ? " · Đêm" : " · Ngày")
+                  : print ? "Khung" : colored ? look.name : "Trong · " + strength)
               + (both ? " + gốc" : ""));
     } catch (Exception | OutOfMemoryError error) {
       if (copy != null) return new Saved(copy, "Giữ gốc · bỏ qua xử lý");

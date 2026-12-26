@@ -19,7 +19,7 @@ final class FilmCube {
     for (int b = 0; b < N; b++)
       for (int g = 0; g < N; g++)
         for (int r = 0; r < N; r++) {
-          node(recipe, index, r / (N - 1.), g / (N - 1.), b / (N - 1.));
+          node(data, recipe, index, r / (N - 1.), g / (N - 1.), b / (N - 1.));
           index += 3;
         }
   }
@@ -29,7 +29,7 @@ final class FilmCube {
   }
 
   // Keep in sync with web/grade.js. Check every node with the CLI test.
-  void node(double[] p, int k, double r, double g, double b) {
+  static void node(char[] data, double[] p, int k, double r, double g, double b) {
     double contrast = p[0],
         s = p[1],
         light = p[2],

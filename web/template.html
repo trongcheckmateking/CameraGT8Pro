@@ -45,6 +45,7 @@ https://images.unsplash.com/photo-1542051841857-5f90071e7989
  <div class="brand"><span class="mark"><svg><use href="#i-logo"/></svg></span>NÉT GT</div>
  <span class="split"></span><h1>Mô phỏng camera</h1>
  <div class="head-actions"><span class="device"><svg><use href="#i-phone"/></svg>realme GT 8 Pro</span>
+ <button id="panToggle" class="linebtn">XPan</button>
  <button id="expand" class="linebtn"><svg><use href="#i-full"/></svg>Phóng to</button>
  <button id="mobileSamples"><svg><use href="#i-album"/></svg>Ảnh mẫu</button>
  <button id="open-editor" class="black"><svg><use href="#i-pal"/></svg>Bảng màu</button></div>
@@ -58,6 +59,7 @@ https://images.unsplash.com/photo-1542051841857-5f90071e7989
      <span class="hole"></span>
      <nav id="tools" aria-label="Công cụ chụp"></nav>
      <div id="finder">
+      <div class="panTitle"><strong>XPan</strong><i></i>65:24 <span>•</span> <button id="stock"></button><button id="panOptions" aria-label="Cài đặt"><svg><use href="#i-menu"/></svg></button></div>
       <div id="view" tabindex="0" role="button" aria-label="Chạm lấy nét, vuốt ngang để đổi chế độ, chụm để zoom">
        <canvas id="scene"></canvas><canvas id="plain" hidden></canvas>
        <div class="guides" hidden></div><i id="reticle"></i>
@@ -73,6 +75,8 @@ https://images.unsplash.com/photo-1542051841857-5f90071e7989
       <div id="rail"><div id="modes"></div></div>
      </div>
      <div class="dock">
+      <button id="closePan" aria-label="Thoát XPan"><svg><use href="#i-close"/></svg></button>
+      <button id="panFrame" aria-label="Đổi khung ảnh"></button>
       <button id="album" aria-label="Xem ảnh"><img id="thumb" alt=""></button>
       <button id="shutter" aria-label="Chụp thử"><i></i></button>
       <button id="flip" aria-label="Đổi camera"><svg><use href="#i-flip"/></svg></button>
@@ -96,12 +100,15 @@ https://images.unsplash.com/photo-1542051841857-5f90071e7989
     <div class="caption"><b id="lookname"></b><span id="code">Gốc</span></div>
     <label for="amount" class="caption">Cường độ<output id="pct">100%</output></label>
     <input id="amount" aria-label="Cường độ" type="range" min="0" max="100" value="100">
-    <div class="tweak"><label for="tone">Độ sáng</label><input id="tone" type="range" min="-100" max="100" value="0"><output id="toneval">0</output></div>
-    <div class="tweak"><label for="chroma">Độ đậm</label><input id="chroma" type="range" min="-100" max="100" value="0"><output id="chromaval">0</output></div>
+    <div class="toneControls"><div id="colorPad" aria-label="Kéo ngang đổi độ đậm, kéo dọc đổi độ sáng"><i></i></div>
+    <div class="fine"><div class="tweak"><label for="tone">Độ sáng</label><input id="tone" type="range" min="-100" max="100" value="0"><output id="toneval">0</output></div>
+    <div class="tweak"><label for="chroma">Độ đậm</label><input id="chroma" type="range" min="-100" max="100" value="0"><output id="chromaval">0</output></div></div></div>
+    <div id="borderBox"><div class="caption">Khung ảnh<span id="signature"></span></div>
+    <div id="papers" aria-label="Nền khung ảnh"></div></div>
    </div>
    <div id="samples"><div class="caption">Ảnh mô phỏng<button id="info" aria-label="Về ảnh và bảng màu"><svg><use href="#i-info"/></svg></button></div>
    <div id="samplelist"></div></div>
-   <p class="help">Vuốt xuống từ nút chụp để mở <b>RICOH GR</b>. Vuốt ngang khung ngắm để chuyển chế độ.</p>
+   <p class="help">Chạm đúp <b>28 mm</b> hoặc <b>40 mm</b> trong GR để cắt gần hơn. Chạm lại để về tiêu cự cũ.</p>
   </div>
   <div class="actions"><button id="ab" class="linebtn"><svg><use href="#i-compare"/></svg>Giữ xem gốc</button>
   <button class="black" id="copy"><svg><use href="#i-copy"/></svg>Sao chép mã</button></div>

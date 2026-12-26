@@ -27,10 +27,21 @@ const font =
     )
     .join("\n");
 const pics = ["coast", "smile", "night"].map((k) => "data:image/jpeg;base64," + asset(k + ".jpg"));
-const code = "'use strict';\nconst {groups,styles}=" + spec + ";\n" + grade + "\n" + read("web/main.js");
+const code =
+  "'use strict';\nconst {groups,styles}=" +
+  spec +
+  ";\n" +
+  grade +
+  "\n" +
+  read("web/studio.js") +
+  "\n" +
+  read("web/main.js");
 const html = read("web/template.html")
   .replace("%%FONT%%", () => font)
-  .replace("%%CSS%%", () => read("web/base.css") + "\n" + read("web/camera.css"))
+  .replace(
+    "%%CSS%%",
+    () => read("web/base.css") + "\n" + read("web/camera.css") + "\n" + read("web/studio.css"),
+  )
   .replace("%%IMAGES%%", () => JSON.stringify(pics))
   .replace("%%JS%%", () => code);
 mkdirSync("dist", { recursive: true });

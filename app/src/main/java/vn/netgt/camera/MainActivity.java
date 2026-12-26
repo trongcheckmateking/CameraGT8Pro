@@ -74,9 +74,18 @@ import java.util.concurrent.*;
 
 @SuppressWarnings("deprecation")
 public final class MainActivity extends Activity implements TextureView.SurfaceTextureListener {
-  static final int NIGHT = 0, PHOTO = 1, PEOPLE = 2, PRO = 3, VIDEO = 4, GR = 5;
+  static final int NIGHT = 0, PHOTO = 1, PEOPLE = 2, PRO = 3, VIDEO = 4, GR = 5, XPAN = 6;
   static final int BG = 0xff000000, GRAY = 0xffacb3b8, PANEL = 0xff22262a;
-  static final String[] MODES = {"Đêm", "Ảnh", "Chân dung", "Pro", "Video", "RICOH GR"};
+  static final String[] MODES = {"Đêm", "Ảnh", "Chân dung", "Pro", "Video", "RICOH GR", "XPan"};
+  final Map<String, CameraCharacteristics> modules = new HashMap<>();
+  CaptureResult lastStats;
+  Shot.Request request;
+  Optics.Light adapt = Optics.Light.AUTO;
+  boolean detail;
+  int border;
+  int lastGr;
+  long lastGrTap = -1000;
+  Look panStyle;
   final Handler ui = new Handler(Looper.getMainLooper());
   final ExecutorService io = Executors.newSingleThreadExecutor();
   final ExecutorService diagnostics = Executors.newSingleThreadExecutor();
@@ -216,6 +225,10 @@ public final class MainActivity extends Activity implements TextureView.SurfaceT
       library = new Look.Library(this);
       chosen = readLook("normal", -1);
       grStyle = readLook("gr", 5);
+      panStyle = readLook("pan", 10);
+      border = Math.min(FilmPrint.PAPERS.length - 1, Math.max(0, prefs.getInt("border", 0)));
+      detail = prefs.getBoolean("detail", false);
+      adapt = Optics.Light.values()[Math.max(0, Math.min(3, prefs.getInt("adapt", 0)))];
     } catch (Exception err) {
       failure("Không tải được bảng màu", err);
     }
@@ -233,8 +246,9 @@ public final class MainActivity extends Activity implements TextureView.SurfaceT
   }
 
   void commitLook(Look next) {
-    String key = mode == GR ? "gr" : "normal";
-    if (mode == GR) grStyle = next;
+    String key = mode == GR ? "gr" : mode == XPAN ? "pan" : "normal";
+    if (mode == XPAN) panStyle = next;
+    else if (mode == GR) grStyle = next;
     else chosen = next;
     prefs
         .edit()
@@ -251,7 +265,7 @@ public final class MainActivity extends Activity implements TextureView.SurfaceT
   }
 
   Look selection() {
-    return mode == GR ? grStyle : chosen;
+    return mode == XPAN ? panStyle : mode == GR ? grStyle : chosen;
   }
 
   Look applied() {
@@ -278,6 +292,11 @@ public final class MainActivity extends Activity implements TextureView.SurfaceT
     highRes = false;
     torch = false;
     chosen = null;
+    adapt = Optics.Light.AUTO;
+    detail = false;
+    border = 0;
+    prefs.edit().putInt("adapt", 0).putBoolean("detail", false).putInt("border", 0).apply();
+    layout.orientation(false);
     protect = false;
     ev = 0;
     releaseGuard();
@@ -315,9 +334,15 @@ public final class MainActivity extends Activity implements TextureView.SurfaceT
     if (cc == null || !Probe.back(cc)) return 0;
     SizeF sensor = cc.get(CameraCharacteristics.SENSOR_INFO_PHYSICAL_SIZE);
     float[] lengths = cc.get(CameraCharacteristics.LENS_INFO_AVAILABLE_FOCAL_LENGTHS);
-    if (sensor == null || lengths == null || lengths.length == 0) return 0;
-    float mm = (float) (43.2666 * lengths[0] / Math.hypot(sensor.getWidth(), sensor.getHeight()));
-    return mm > 17 && mm < 28 ? mm : 0;
+    float guess =
+        "RMX5200".equalsIgnoreCase(android.os.Build.MODEL) && zoomRange.getLower() < 1f ? 23 : 0;
+    if (sensor == null || lengths == null || lengths.length == 0) return guess;
+    float best = 0;
+    for (float f : lengths) {
+      float mm = Optics.equivalent(f, sensor.getWidth(), sensor.getHeight());
+      if (mm >= 18 && mm <= 28 && Math.abs(mm - 23) < Math.abs(best - 23)) best = mm;
+    }
+    return best > 0 ? best : guess;
   }
 
   @Override
@@ -337,6 +362,22 @@ public final class MainActivity extends Activity implements TextureView.SurfaceT
           }
         };
     makeUI();
+  }
+
+  @Override
+  public void onConfigurationChanged(android.content.res.Configuration config) {
+    super.onConfigurationChanged(config);
+    layout.sync();
+    stage.post(this::fit);
+  }
+
+  @Override
+  public void onBackPressed() {
+    if (mode == XPAN) {
+      selectMode(PHOTO);
+      return;
+    }
+    super.onBackPressed();
   }
 
   @Override
@@ -388,10 +429,14 @@ public final class MainActivity extends Activity implements TextureView.SurfaceT
   }
 
   @Override
-  public void onSurfaceTextureSizeChanged(SurfaceTexture t, int w, int h) {}
+  public void onSurfaceTextureSizeChanged(SurfaceTexture t, int w, int h) {
+    fit();
+  }
 
   @Override
   public void onSurfaceTextureUpdated(SurfaceTexture t) {
+    // Reverse landscape can change without a configuration or size change.
+    if (mode == XPAN && layout.lastDegrees != layout.degrees()) layout.fitPan();
     if (vendor != null
         || !protect
         || !ready
@@ -503,6 +548,14 @@ public final class MainActivity extends Activity implements TextureView.SurfaceT
       streams = cc.get(SCALER_STREAM_CONFIGURATION_MAP);
       zoomRange = cc.get(CONTROL_ZOOM_RATIO_RANGE);
       if (zoomRange == null || !can(CONTROL_ZOOM_RATIO)) zoomRange = new Range<>(1f, 1f);
+      modules.clear();
+      for (String physicalId : cc.getPhysicalCameraIds()) {
+        try {
+          modules.put(physicalId, cm.getCameraCharacteristics(physicalId));
+        } catch (CameraAccessException | RuntimeException unavailable) {
+          event("Lens metadata unavailable");
+        }
+      }
       zoom = zoomRange.clamp(zoom);
       if (raw && !Probe.raw(cc)) raw = false;
       ev = evRange().clamp(ev);
@@ -575,6 +628,8 @@ public final class MainActivity extends Activity implements TextureView.SurfaceT
     ++sequence;
     captureIndex++;
     waiting = false;
+    request = null;
+    lastStats = null;
     ready = false;
     point = null;
     focusDeadline = 0;
@@ -606,6 +661,12 @@ public final class MainActivity extends Activity implements TextureView.SurfaceT
     stopVendor();
     int before = mode;
     mode = pos;
+    if (before == XPAN || pos == XPAN) layout.orientation(pos == XPAN);
+    if (pos == XPAN) {
+      highRes = false;
+      zoom = zoomRange.clamp(1f);
+    }
+    lastGrTap = -1000;
     if (pos == PEOPLE && cc != null && Probe.back(cc) && zoomRange.contains(2f)) zoom = 2;
     else if (pos == GR) {
       highRes = false;
@@ -747,17 +808,21 @@ public final class MainActivity extends Activity implements TextureView.SurfaceT
     if (mode == GR && mm > 0 && zoomRange.contains(28f / mm) && zoomRange.contains(40f / mm)) {
       for (int focal : new int[] {28, 40}) {
         float target = focal / mm;
-        boolean selected = Math.abs(zoom - target) < .02;
-        TextView item = label("≈" + focal + " mm", 12, selected ? LIME : INK);
+        int alt = focal == 28 ? 35 : 50;
+        boolean cropped = Math.abs(zoom - alt / mm) < .02f;
+        boolean selected = cropped || Math.abs(zoom - target) < .02;
+        TextView item = label("≈" + (cropped ? alt : focal) + " mm", 12, selected ? LIME : INK);
         if (selected) item.setBackground(bg(0x99000000, 20));
-        item.setOnClickListener(v -> setZoom(target));
+        item.setOnClickListener(v -> grTap(focal, android.os.SystemClock.uptimeMillis()));
         zoomRow.addView(item, lp(74, 40, 0));
       }
       zoomRow.setVisibility(View.VISIBLE);
       return;
     }
     List<Float> list = new ArrayList<>();
-    if (zoomRange.getLower() < .98f) list.add(zoomRange.getLower());
+    // Keep 0.6x directly reachable even on firmware exposing a wider lower bound.
+    if (zoomRange.contains(.6f)) list.add(.6f);
+    else if (zoomRange.getLower() < .98f) list.add(zoomRange.getLower());
     for (float f : new float[] {1, 2, 3, 6}) if (zoomRange.contains(f)) list.add(f);
     int availableDp = (int) (getResources().getConfiguration().screenWidthDp - 132);
     int cell = Math.min(41, Math.max(30, availableDp / (list.size() + 1)));
@@ -777,8 +842,29 @@ public final class MainActivity extends Activity implements TextureView.SurfaceT
     zoomRow.setVisibility(zoomRange.getUpper() > zoomRange.getLower() ? View.VISIBLE : View.GONE);
   }
 
+  void grTap(int focal, long now) {
+    float mm = equivalent();
+    if (mode != GR || mm <= 0 || blocked() || !ready) return;
+    int alt = focal == 28 ? 35 : 50;
+    boolean cropped = Math.abs(zoom - alt / mm) < .02f;
+    boolean current = Math.abs(zoom - focal / mm) < .02f;
+    boolean twice =
+        lastGr == focal
+            && now >= lastGrTap
+            && now - lastGrTap <= ViewConfiguration.getDoubleTapTimeout();
+    if (twice && current && zoomRange.contains(alt / mm)) {
+      setZoom(alt / mm);
+      lastGrTap = -1000;
+      return;
+    }
+    if (cropped || !current) setZoom(focal / mm);
+    lastGr = focal;
+    lastGrTap = cropped ? -1000 : now;
+  }
+
   void setZoom(float z) {
     if (vendor != null || busy || !ready) return;
+    lastStats = null;
     zoom = zoomRange.clamp(z);
     releaseGuard();
     showEV();
@@ -819,11 +905,51 @@ public final class MainActivity extends Activity implements TextureView.SurfaceT
     return yes ? "✓   " : "○   ";
   }
 
+  void chooseBorder() {
+    if (blocked()) return;
+    new AlertDialog.Builder(this)
+        .setTitle("Khung ngoài ảnh · theo tông màu")
+        .setSingleChoiceItems(
+            FilmPrint.PAPERS,
+            border,
+            (dialog, i) -> {
+              border = i;
+              prefs.edit().putInt("border", i).apply();
+              dialog.dismiss();
+              refresh();
+            })
+        .setNegativeButton("Đóng", null)
+        .show();
+  }
+
   void options() {
     if (cc == null || blocked()) return;
     items.clear();
     actions.clear();
     option("GT tự nhiên · 1×, EV 0, lưu cả gốc khi chỉnh", this::naturalBaseline);
+    if (canColor()) {
+      option(
+          "Hồ sơ ống kính · " + Optics.LIGHT_NAMES[adapt.ordinal()],
+          () ->
+              new AlertDialog.Builder(this)
+                  .setTitle("Ánh sáng")
+                  .setItems(
+                      Optics.LIGHT_NAMES,
+                      (dialog, i) -> {
+                        adapt = Optics.Light.values()[i];
+                        prefs.edit().putInt("adapt", i).apply();
+                        refresh();
+                      })
+                  .show());
+      option(
+          check(detail) + "Chi tiết cảnh · tăng nhẹ ban ngày",
+          () -> {
+            detail = !detail;
+            prefs.edit().putBoolean("detail", detail).apply();
+          });
+      option("Khung ảnh · " + FilmPrint.PAPERS[border], this::chooseBorder);
+      if (mode != XPAN) option("XPan · khung ngang 65:24", () -> selectMode(XPAN));
+    }
     if (mode == PHOTO || mode == PEOPLE || mode == NIGHT) {
       option(
           check(vendor != null) + Vendor.title(mode) + " từ ROM · thử Camera2",
@@ -918,7 +1044,7 @@ public final class MainActivity extends Activity implements TextureView.SurfaceT
               });
           option(check(keepBoth) + "Lưu thêm JPEG gốc khi có chỉnh", () -> keepBoth = !keepBoth);
         }
-        if (!dng()) {
+        if (!dng() && mode != XPAN) {
           option(
               check(highRes) + "JPEG lớn nhất ở chế độ thường",
               () -> {
@@ -1279,6 +1405,11 @@ public final class MainActivity extends Activity implements TextureView.SurfaceT
 
   void fit() {
     if (preview == null || stage.getWidth() == 0 || stage.getHeight() == 0 || cc == null) return;
+    if (mode == XPAN) {
+      layout.fitPan();
+      return;
+    }
+    texture.setTransform(null);
     boolean swap = cc.get(SENSOR_ORIENTATION) % 180 == 90;
     double ratio = swap ? 1.0 / aspect(preview) : aspect(preview);
     int w = Math.min(stage.getWidth(), (int) Math.round(stage.getHeight() * ratio));
@@ -1454,7 +1585,8 @@ public final class MainActivity extends Activity implements TextureView.SurfaceT
   }
 
   int rotation() {
-    return Tone.orientation(cc.get(SENSOR_ORIENTATION), phoneDegrees, !Probe.back(cc));
+    int degrees = mode == XPAN ? layout.degrees() : phoneDegrees;
+    return Tone.orientation(cc.get(SENSOR_ORIENTATION), degrees, !Probe.back(cc));
   }
 
   void controls(CaptureRequest.Builder b, boolean photo) {
@@ -1520,10 +1652,17 @@ public final class MainActivity extends Activity implements TextureView.SurfaceT
     if (!video && !dng()) {
       if (reduceEdges && Probe.has(cc.get(EDGE_AVAILABLE_EDGE_MODES), EDGE_MODE_OFF))
         b.set(EDGE_MODE, EDGE_MODE_OFF);
-      int nr =
-          mode == NIGHT && photo ? NOISE_REDUCTION_MODE_HIGH_QUALITY : NOISE_REDUCTION_MODE_FAST;
-      if (Probe.has(cc.get(NOISE_REDUCTION_AVAILABLE_NOISE_REDUCTION_MODES), nr))
-        b.set(NOISE_REDUCTION_MODE, nr);
+      int[] supported = cc.get(NOISE_REDUCTION_AVAILABLE_NOISE_REDUCTION_MODES);
+      boolean lowLight = mode == NIGHT;
+      if (photo && canColor() && adapt != Optics.Light.OFF) {
+        int sensitivity = manual() ? iso : autoIso;
+        long ns = manual() ? timeNs : autoTime;
+        lowLight = Optics.darkness(adapt, mode == NIGHT, sensitivity, ns, 110) >= .78f;
+      }
+      if (photo && lowLight && Probe.has(supported, NOISE_REDUCTION_MODE_HIGH_QUALITY))
+        b.set(NOISE_REDUCTION_MODE, NOISE_REDUCTION_MODE_HIGH_QUALITY);
+      else if (Probe.has(supported, NOISE_REDUCTION_MODE_FAST))
+        b.set(NOISE_REDUCTION_MODE, NOISE_REDUCTION_MODE_FAST);
     }
   }
 
@@ -1567,6 +1706,7 @@ public final class MainActivity extends Activity implements TextureView.SurfaceT
                     || state == CaptureResult.CONTROL_AF_STATE_NOT_FOCUSED_LOCKED))
               focusDeadline = 0;
           }
+          lastStats = result;
           if (now - lastHud < 260) return;
           lastHud = now;
           Integer sens = result.get(CaptureResult.SENSOR_SENSITIVITY);
@@ -1604,6 +1744,14 @@ public final class MainActivity extends Activity implements TextureView.SurfaceT
     if (a == null) return;
     // CONTROL_ZOOM_RATIO uses the field of view after zoom, in active-array coordinates.
     float u = x / texture.getWidth(), v = y / texture.getHeight();
+    if (mode == XPAN) {
+      Matrix inverse = new Matrix();
+      if (!texture.getTransform(new Matrix()).invert(inverse)) return;
+      float[] xy = {x, y};
+      inverse.mapPoints(xy);
+      u = xy[0] / texture.getWidth();
+      v = xy[1] / texture.getHeight();
+    }
     if (!Probe.back(cc)) u = 1 - u;
     float px = u, py = v;
     switch (cc.get(SENSOR_ORIENTATION)) {
@@ -1706,6 +1854,8 @@ public final class MainActivity extends Activity implements TextureView.SurfaceT
   void still(int ticket) {
     try {
       shotRotation = rotation();
+      final Shot.Request metadata = canColor() ? new Shot.Request(this) : null;
+      request = metadata;
       banner("Đang chụp…");
       CaptureRequest.Builder b = device.createCaptureRequest(CameraDevice.TEMPLATE_STILL_CAPTURE);
       b.addTarget(reader.getSurface());
@@ -1747,6 +1897,7 @@ public final class MainActivity extends Activity implements TextureView.SurfaceT
             @Override
             public void onCaptureCompleted(
                 CameraCaptureSession s, CaptureRequest req, TotalCaptureResult r) {
+              if (metadata != null) metadata.result.complete(r);
               if (captureIndex != ticket) return;
               if (dng()) {
                 rawResult = r;
@@ -1805,11 +1956,21 @@ public final class MainActivity extends Activity implements TextureView.SurfaceT
       int ticket = captureIndex;
       banner("Đang lưu…");
       final Look look = applied();
+      final Shot.Request shot = request;
+      request = null;
       boolean edit = process(), portrait = mode == PEOPLE, both = keepBoth;
       io.execute(
           () -> {
             try {
-              Clarity.Saved saved = Clarity.save(this, bytes, edit, portrait, both, look);
+              Clarity.Saved saved =
+                  Clarity.save(
+                      this,
+                      bytes,
+                      edit,
+                      portrait,
+                      both,
+                      look,
+                      shot == null ? null : shot.resolve());
               ui.post(() -> saved(ticket, saved.file, saved.status));
             } catch (Exception e) {
               ui.post(

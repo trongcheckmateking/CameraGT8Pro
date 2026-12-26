@@ -218,6 +218,8 @@ public class CameraTest {
     android.media.ExifInterface meta = new android.media.ExifInterface(input);
     meta.setAttribute("Orientation", "6");
     meta.setAttribute("Model", "SYNTH");
+    meta.setAttribute(android.media.ExifInterface.TAG_EXPOSURE_TIME, "0.008");
+    meta.setAttribute(android.media.ExifInterface.TAG_ISO_SPEED_RATINGS, "160");
     meta.saveAttributes();
     byte[] jpeg = java.nio.file.Files.readAllBytes(input.toPath());
     Clarity.Saved enhanced = Clarity.save(a, jpeg, true, false, true);
@@ -237,6 +239,14 @@ public class CameraTest {
     assertTrue(Math.abs(light - 242) <= 2);
     Clarity.Saved untouched = Clarity.save(a, jpeg, false, false, false);
     assertArrayEquals(jpeg, results.get(untouched.file.uri).toByteArray());
+    Shot day =
+        new Shot(
+            Optics.Lens.MAIN, Optics.Light.DAY, false, false, false, true, 50, 500000L, 0, 1, 23);
+    Shot fromFile = day.withExif(new android.media.ExifInterface(new ByteArrayInputStream(jpeg)));
+    assertEquals(160, fromFile.iso);
+    assertEquals(8000000L, fromFile.exposure);
+    Clarity.Saved unchanged = Clarity.save(a, jpeg, false, true, false, null, day);
+    assertArrayEquals(jpeg, results.get(unchanged.file.uri).toByteArray());
     Look grade = a.library.get(6, 85, 6, 10);
     Clarity.Saved colored = Clarity.save(a, jpeg, false, false, true, grade);
     assertTrue(colored.status, colored.file.filename.endsWith("_R02.jpg"));
@@ -251,6 +261,28 @@ public class CameraTest {
     int actualPixel = styledBitmap.getPixel(80, 80);
     for (int i = 0; i < 24; i += 8)
       assertTrue(Math.abs(((ref[0] >> i) & 255) - ((actualPixel >> i) & 255)) <= 3);
+    Shot shot =
+        new Shot(
+            Optics.Lens.TELE,
+            Optics.Light.AUTO,
+            true,
+            false,
+            true,
+            true,
+            1600,
+            25000000L,
+            0,
+            3f,
+            65);
+    Clarity.Saved pano = Clarity.save(a, jpeg, true, false, true, grade, shot);
+    assertTrue(pano.status, pano.file.filename.endsWith("_XPAN_R02.jpg"));
+    byte[] pan = results.get(pano.file.uri).toByteArray();
+    android.media.ExifInterface pm = new android.media.ExifInterface(new ByteArrayInputStream(pan));
+    assertEquals(1, pm.getAttributeInt("Orientation", 0));
+    assertTrue(pm.getAttribute("Software").contains("TELE N100"));
+    Bitmap panorama = BitmapFactory.decodeByteArray(pan, 0, pan.length);
+    assertEquals(910, panorama.getWidth());
+    assertEquals(panorama.getWidth() * 24, panorama.getHeight() * 65);
     MediaFiles report = MediaFiles.save(a, "json", out -> out.write("{}".getBytes()));
     assertEquals("{}", results.get(report.uri).toString());
     int n = results.size();
@@ -494,7 +526,7 @@ public class CameraTest {
   public void profiles() throws Exception {
     profile();
     assertNotNull(a.library);
-    assertEquals(20, a.library.codes.length);
+    assertEquals(25, a.library.codes.length);
     Look style = a.library.get(6, 100, 2, 4);
     assertTrue("GPU preview failed", a.renderLook(style));
     a.commitLook(style);
@@ -537,7 +569,11 @@ public class CameraTest {
     palette.sliders[1].setProgress(-23);
     assertEquals(62, palette.draft().amount);
     assertEquals(-23, palette.draft().tone);
+    palette.paper = 1;
+    palette.update();
+    assertTrue(palette.frame.getText().toString().contains("ZEISS"));
     palette.sheet.dismiss();
+    assertEquals(0, a.border);
     assertNull(a.applied());
   }
 
@@ -552,6 +588,16 @@ public class CameraTest {
     assertEquals(2, a.zoomRow.getChildCount());
     a.zoomRow.getChildAt(1).performClick();
     assertEquals(40f, a.zoom * a.equivalent(), .1f);
+    a.lastGrTap = -1000;
+    for (int base : new int[] {28, 40}) {
+      a.grTap(base, 2000);
+      a.grTap(base, 2150);
+      assertEquals(base == 28 ? 35 : 50, a.zoom * a.equivalent(), .01);
+      a.grTap(base, 2500);
+      assertEquals(base, a.zoom * a.equivalent(), .01);
+      a.grTap(base, 3350);
+      assertEquals(base, a.zoom * a.equivalent(), .01);
+    }
     render("grlens");
     assertTrue(
         Math.abs(
@@ -562,5 +608,102 @@ public class CameraTest {
             <= 2);
     a.selectMode(MainActivity.PHOTO);
     assertEquals(1f, a.zoom, .001f);
+  }
+
+  @Test
+  public void landscapeLayout() throws Exception {
+    profile();
+    a.selectMode(MainActivity.XPAN);
+    assertEquals("H01", a.applied().code);
+    assertEquals(
+        android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE,
+        a.getRequestedOrientation());
+    assertEquals(0, a.rotation());
+    View v = a.getWindow().getDecorView();
+    for (int i = 0; i < 2; i++) {
+      v.measure(
+          View.MeasureSpec.makeMeasureSpec(1680, View.MeasureSpec.EXACTLY),
+          View.MeasureSpec.makeMeasureSpec(780, View.MeasureSpec.EXACTLY));
+      v.layout(0, 0, 1680, 780);
+    }
+    assertEquals(View.VISIBLE, a.layout.rail.getVisibility());
+    assertEquals(View.GONE, a.layout.strip.getVisibility());
+    assertEquals(65 / 24., (double) a.frame.getWidth() / a.frame.getHeight(), .02);
+    Bitmap b = Bitmap.createBitmap(1680, 780, Bitmap.Config.ARGB_8888);
+    v.draw(new Canvas(b));
+    try (OutputStream out = new FileOutputStream("xpan.png")) {
+      assertTrue(b.compress(Bitmap.CompressFormat.PNG, 100, out));
+    }
+    a.selectMode(MainActivity.PHOTO);
+    assertEquals(View.GONE, a.layout.rail.getVisibility());
+    assertEquals(
+        android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT, a.getRequestedOrientation());
+  }
+
+  @Test
+  public void frameOutsideUprightImage() {
+    Bitmap image = Bitmap.createBitmap(780, 520, Bitmap.Config.ARGB_8888);
+    image.eraseColor(Color.RED);
+    Paint paint = new Paint();
+    paint.setColor(Color.BLUE);
+    new Canvas(image).drawRect(0, 0, 390, 520, paint);
+    Look style = a.library.get(15, 100, 0, 0);
+    assertEquals("ZEISS", FilmPrint.BADGES[FilmPrint.family(style)]);
+    for (int f = 1; f <= 4; f++) {
+      Shot shot =
+          new Shot(
+              Optics.Lens.MAIN,
+              Optics.Light.DAY,
+              false,
+              true,
+              false,
+              true,
+              100,
+              500000L,
+              f,
+              1f,
+              23);
+      Bitmap out = FilmPrint.compose(image, 6, shot, style, "RMX5200");
+      assertEquals(542, out.getWidth());
+      assertEquals(846, out.getHeight());
+      assertEquals(Color.BLUE, out.getPixel(100, 100));
+      assertEquals(Color.RED, out.getPixel(100, 650));
+      assertNotEquals(Color.RED, out.getPixel(0, 0));
+      out.recycle();
+    }
+  }
+
+  @Test
+  public void captureProfileFollowsRequest() throws Exception {
+    setupCamera();
+    ShadowCameraCharacteristics c = org.robolectric.shadow.api.Shadow.extract(a.cc);
+    c.set(NOISE_REDUCTION_AVAILABLE_NOISE_REDUCTION_MODES, new int[] {1, 2});
+    CaptureRequest.Builder b = a.previewRequest();
+    a.zoomRange = new Range<Float>(.5f, 20f);
+    a.zoomButtons();
+    a.zoomRow.getChildAt(0).performClick();
+    assertEquals(.6f, a.zoom, .001f);
+    a.autoIso = 1500;
+    a.controls(b, true);
+    assertEquals(
+        Integer.valueOf(CaptureRequest.NOISE_REDUCTION_MODE_HIGH_QUALITY),
+        b.get(CaptureRequest.NOISE_REDUCTION_MODE));
+    a.adapt = Optics.Light.DAY;
+    a.controls(b, true);
+    assertEquals(
+        Integer.valueOf(CaptureRequest.NOISE_REDUCTION_MODE_FAST),
+        b.get(CaptureRequest.NOISE_REDUCTION_MODE));
+    a.zoom = 3f;
+    a.border = 3;
+    Shot.Request r = new Shot.Request(a);
+    r.result.complete(null);
+    a.zoom = .6f;
+    a.adapt = Optics.Light.NIGHT;
+    a.border = 0;
+    Shot shot = r.resolve();
+    assertEquals(3, shot.frame);
+    assertEquals(Optics.Lens.TELE, shot.lens);
+    assertFalse(shot.physical);
+    assertEquals(Optics.Light.DAY, shot.light);
   }
 }

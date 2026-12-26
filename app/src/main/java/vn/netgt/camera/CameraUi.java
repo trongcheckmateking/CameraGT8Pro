@@ -10,8 +10,39 @@ import android.widget.*;
 /** View hierarchy only. Camera lifecycle and request state stay with the activity. */
 final class CameraUi {
   final MainActivity a;
-  final int[] order = {NIGHT, VIDEO, PHOTO, PEOPLE, GR, PRO};
-  LinearLayout controls;
+  final int[] order = {NIGHT, VIDEO, PHOTO, PEOPLE, GR, XPAN, PRO};
+  LinearLayout controls, bar, dock, rail;
+  TextView fire, paper;
+
+  void orientation(boolean pan) {
+    a.setRequestedOrientation(
+        pan
+            ? android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+            : android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT);
+    a.stage.post(a::fit);
+  }
+
+  int degrees() {
+    Display d = a.stage.getDisplay();
+    return d != null && d.getRotation() == Surface.ROTATION_270 ? 90 : 270;
+  }
+
+  int lastDegrees = -1;
+
+  void fitPan() {
+    int w = a.frame.getWidth(), h = a.frame.getHeight();
+    if (w <= 0 || h <= 0 || a.preview == null || a.cc == null) return;
+    lastDegrees = degrees();
+    int pw = a.preview.getWidth(), ph = a.preview.getHeight();
+    boolean side =
+        a.cc.get(android.hardware.camera2.CameraCharacteristics.SENSOR_ORIENTATION) % 180 == 90;
+    float scale = Math.max((float) w / (side ? pw : ph), (float) h / (side ? ph : pw));
+    Matrix m = new Matrix();
+    m.setScale((side ? ph : pw) * scale / w, (side ? pw : ph) * scale / h, w * .5f, h * .5f);
+    m.postRotate(lastDegrees, w * .5f, h * .5f);
+    a.texture.setTransform(m);
+  }
+
   HorizontalScrollView strip;
   Glyph lamp, palette;
   TextView exposureButton;
@@ -36,7 +67,7 @@ final class CameraUi {
           v.setPadding(in.left, Math.max(a.dp(22), in.top), in.right, in.bottom);
           return i;
         });
-    LinearLayout bar = a.line(false);
+    bar = a.line(false);
     lamp = new Glyph(a, LIGHT, "Đèn liên tục");
     lamp.setOnClickListener(v -> a.toggleLight());
     exposureButton = a.label("EV", 13, INK);
@@ -60,9 +91,45 @@ final class CameraUi {
     for (View v : new View[] {lamp, exposureButton, a.grid, a.camName, a.tune})
       bar.addView(v, a.lp(0, 54, 1));
     root.addView(bar, a.lp(-1, 68, 0));
-    a.stage = new FrameLayout(a);
+    a.stage =
+        new FrameLayout(a) {
+          // Set both dimensions before measuring the TextureView. Changing them in onLayout
+          // alone can leave a full-height finder until another layout pass is requested.
+          @Override
+          protected void onMeasure(int widthSpec, int heightSpec) {
+            if (a.mode == XPAN && a.frame != null) {
+              int width = MeasureSpec.getSize(widthSpec) - a.dp(12);
+              int height = MeasureSpec.getSize(heightSpec) - a.dp(124);
+              FrameLayout.LayoutParams p = (FrameLayout.LayoutParams) a.frame.getLayoutParams();
+              p.width = Math.max(1, Math.min(width, Math.round(height * 65f / 24)));
+              p.height = Math.max(1, Math.round(p.width * 24f / 65));
+            }
+            super.onMeasure(widthSpec, heightSpec);
+          }
+        };
     a.stage.setBackgroundColor(Color.BLACK);
-    root.addView(a.stage, a.lp(-1, 0, 1));
+    LinearLayout body = a.line(false);
+    root.addView(body, a.lp(-1, 0, 1));
+    body.addView(a.stage, a.lp(0, -1, 1));
+    rail = a.line(true);
+    rail.setBackgroundColor(0xff1a1a19);
+    body.addView(rail, a.lp(88, -1, 0));
+    TextView close = a.label("×", 27, INK);
+    close.setContentDescription("Thoát XPan");
+    close.setOnClickListener(v -> a.selectMode(PHOTO));
+    paper = a.label("Khung", 12, INK);
+    paper.setOnClickListener(v -> a.chooseBorder());
+    fire = a.label("", 15, INK);
+    android.graphics.drawable.GradientDrawable button = a.bg(0xfff47730, 40);
+    button.setStroke(a.dp(4), 0xff4b423c);
+    fire.setBackground(button);
+    fire.setContentDescription("Chụp XPan");
+    fire.setOnClickListener(v -> a.shoot());
+    Glyph last = new Glyph(a, OPEN, "Mở ảnh vừa chụp"), settings = new Glyph(a, MENU, "Tùy chỉnh");
+    last.setOnClickListener(v -> a.openLast());
+    settings.setOnClickListener(v -> a.options());
+    for (View item : new View[] {close, settings, fire, paper, last})
+      rail.addView(item, item == fire ? a.lp(68, 68, 0) : a.lp(-1, 0, 1));
     a.frame = new FrameLayout(a);
     a.stage.addView(a.frame, a.overlay(-1, -1, Gravity.CENTER, 0));
     a.texture = new TextureView(a);
@@ -156,7 +223,7 @@ final class CameraUi {
           strip.post(this::center);
         });
     root.addView(strip, a.lp(-1, 50, 0));
-    LinearLayout dock = a.line(false);
+    dock = a.line(false);
     a.album = new Glyph(a, OPEN, "Mở ảnh hoặc video vừa lưu");
     a.album.setOnClickListener(v -> a.openLast());
     a.shutter = new Glyph(a, SHUTTER, "Chụp ảnh");
@@ -193,16 +260,28 @@ final class CameraUi {
   }
 
   void sync() {
+    boolean pan = a.mode == XPAN;
+    for (View v : new View[] {bar, strip, dock}) v.setVisibility(pan ? View.GONE : View.VISIBLE);
+    rail.setVisibility(pan ? View.VISIBLE : View.GONE);
+    fire.setAlpha(a.ready && !a.busy ? 1 : .45f);
+    paper.setText(a.border == 0 ? "Khung" : FilmPrint.PAPERS[a.border]);
     lamp.setSelected(a.torch);
     exposureButton.setTextColor(expanded || a.ev != 0 ? LIME : INK);
-    controls.setVisibility(expanded || a.recording || a.mode == PRO ? View.VISIBLE : View.GONE);
-    a.reportButton.setVisibility(expanded ? View.VISIBLE : View.GONE);
+    controls.setVisibility(
+        !pan && (expanded || a.recording || a.mode == PRO) ? View.VISIBLE : View.GONE);
+    a.reportButton.setVisibility(!pan && expanded ? View.VISIBLE : View.GONE);
     boolean available = a.canColor();
     palette.setVisibility(available ? View.VISIBLE : View.GONE);
     Look look = a.applied();
     palette.setSelected(look != null);
     a.renderLook(look);
     if (look != null) a.quality.setText(look.code + " · " + look.name);
+    if (pan) {
+      a.quality.setText(
+          "XPan     /     65:24      ·      "
+              + (look == null ? "Gốc" : look.code + "   " + look.name));
+      a.quality.setTextColor(0xffff924e);
+    }
     a.quality.setVisibility(
         look != null || a.mode != PHOTO || a.torch || a.highRes || a.vendor != null || expanded
             ? View.VISIBLE
@@ -232,7 +311,7 @@ final class CameraUi {
           if (e.getPointerCount() > 1) a.focusTap = false;
           if (e.getActionMasked() == MotionEvent.ACTION_UP && a.focusTap) {
             float dx = e.getX() - initialX, dy = e.getY() - initialY;
-            if (Math.abs(dx) > a.dp(50) && Math.abs(dx) > Math.abs(dy)) {
+            if (a.mode != XPAN && Math.abs(dx) > a.dp(50) && Math.abs(dx) > Math.abs(dy)) {
               for (int i = 0; i < order.length; i++)
                 if (a.mode == order[i]) {
                   a.selectMode(

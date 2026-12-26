@@ -1,0 +1,405 @@
+#panToggle {
+  letter-spacing: -0.45px;
+  font-weight: 700;
+}
+.panTitle,
+#panFrame,
+#closePan {
+  display: none;
+}
+#banks {
+  overflow-x: auto;
+  scrollbar-width: thin;
+}
+.toneControls {
+  display: grid;
+  grid-template-columns: 28% 1fr;
+  align-items: center;
+  gap: 17px;
+  margin: 12px 0 16px;
+}
+.toneControls .tweak {
+  margin: 0;
+  gap: 5px;
+}
+.fine {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+}
+#colorPad {
+  position: relative;
+  height: 72px;
+  border-radius: 10px;
+  touch-action: none;
+  cursor: crosshair;
+  background:
+    repeating-linear-gradient(to right, transparent 0 calc(12.5% - 1px), #ffffff39 calc(12.5% - 1px) 12.5%),
+    repeating-linear-gradient(transparent 0 calc(12.5% - 1px), #ffffff39 calc(12.5% - 1px) 12.5%),
+    linear-gradient(#fffbea80, #0008), linear-gradient(90deg, #414246, #c1672b);
+}
+#colorPad i {
+  position: absolute;
+  top: var(--y);
+  left: var(--x);
+  width: 15px;
+  height: 15px;
+  transform: translate(-50%, -50%);
+  background: #292422;
+  border: 3px solid white;
+  border-radius: 50%;
+  box-shadow: 0 1px 4px #0007;
+}
+#borderBox {
+  padding-top: 14px;
+  border-top: 1px solid var(--border);
+}
+#signature {
+  font-size: 11px;
+  letter-spacing: 0.25px;
+  color: #737579;
+}
+#papers {
+  display: flex;
+  gap: 5px;
+}
+#papers button {
+  display: flex;
+  gap: 5px;
+  flex: 1;
+  padding: 0 6px;
+  border: 1px solid #dddfe1;
+  border-radius: 9px;
+  height: 34px;
+  white-space: nowrap;
+  font-size: 12px;
+}
+#papers button:last-child {
+  flex: 1.5;
+}
+#papers button:not(:first-child):before {
+  content: "";
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 0 0 1px #0002;
+}
+#papers button:nth-child(3):before {
+  background: #161715;
+}
+#papers button:nth-child(4):before {
+  background: #f4ebda;
+}
+#papers button:nth-child(5):before {
+  background: linear-gradient(120deg, #5c857e, #fde3a6, #c48068);
+}
+#papers button[aria-pressed="true"] {
+  border: 1px solid #1a1c1f;
+  background: #f6f6f5;
+  font-weight: 600;
+}
+.pan .canvas {
+  width: min(64vw, 1020px);
+}
+.pan main {
+  gap: clamp(22px, 4vw, 85px);
+}
+.pan .screen {
+  width: 849px;
+  display: block;
+  background: #0b0b0b;
+  --gold: #ff873e;
+}
+.pan :is(.hole, .side, #rail, #shade, #tools, #overlay, .nav) {
+  display: none;
+}
+.pan #finder {
+  position: absolute;
+  inset: 0 115px 0 30px;
+}
+.pan .panTitle {
+  position: absolute;
+  top: 0;
+  height: 65px;
+  left: 6px;
+  right: 0;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  font-size: 14px;
+  letter-spacing: 1px;
+  font-weight: 500;
+  color: #ddd;
+}
+.panTitle strong {
+  font:
+    italic 25px Georgia,
+    serif;
+  letter-spacing: -1px;
+  color: var(--gold);
+}
+.panTitle i {
+  width: 1px;
+  height: 15px;
+  background: #777;
+}
+.panTitle span {
+  color: #666;
+}
+#stock {
+  font-size: 14px;
+  letter-spacing: 0.4px;
+  font-weight: 500;
+}
+#panOptions {
+  margin-left: auto;
+  width: 44px;
+  height: 44px;
+}
+.pan #screen .dock {
+  position: absolute;
+  top: 0;
+  right: 0;
+  width: 98px;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: space-between;
+  background: linear-gradient(100deg, #272627, #131313);
+  padding: 20px 0 25px;
+  border-left: 1px solid #393939;
+}
+.pan #shutter {
+  order: 1;
+  height: 77px;
+  width: 77px;
+  padding: 5px;
+  background: #161514;
+  border: 3px solid #6b645c;
+  box-shadow: 0 2px 5px #000;
+}
+.pan #shutter i {
+  background: linear-gradient(#ff9849, #e46018);
+  box-shadow: inset 0 2px 1px #ffb87c;
+}
+.pan #closePan,
+.pan #panFrame {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.pan #closePan {
+  height: 42px;
+  width: 42px;
+  border-radius: 50%;
+  background: #363534;
+}
+.pan #panFrame {
+  position: absolute;
+  bottom: 94px;
+  font-size: 13px;
+  height: 35px;
+  width: 72px;
+  border-radius: 16px;
+  color: #ddd;
+}
+.pan #album {
+  order: 2;
+}
+.pan #zoomrow {
+  bottom: 10px;
+}
+.pan #zoom {
+  gap: 14px;
+}
+.pan #zoom button[aria-pressed="true"] {
+  box-shadow: inset 0 0 0 1px #ff873eb0;
+  background: #301d11;
+}
+.pan #looks {
+  right: 2px;
+  background: #202020;
+}
+.pan #hint {
+  top: 28%;
+}
+.pan #popup section {
+  max-height: 100%;
+  padding: 0 40px 25px;
+}
+.pan #content img {
+  max-height: 185px;
+}
+.pan #content p {
+  margin: 9px 0;
+}
+.pan #phead {
+  padding: 10px 0;
+}
+.pan.solo .canvas {
+  width: 100vw;
+}
+@media (min-width: 1001px) {
+  #editor {
+    display: flex;
+    flex-direction: column;
+    max-height: calc(100dvh - var(--top) - 36px);
+  }
+  .edit-scroll {
+    min-height: 0;
+    overflow-y: auto;
+    scrollbar-width: thin;
+    scrollbar-color: #ced0d3 transparent;
+    padding: 1px 4px;
+  }
+  #editor .help {
+    display: none;
+  }
+  .panel-heading {
+    margin-bottom: 14px;
+  }
+  #samples {
+    margin-bottom: 0;
+  }
+  #swatches img {
+    aspect-ratio: 1;
+  }
+  .actions {
+    margin-top: 14px;
+  }
+}
+@media (min-width: 1001px) and (max-height: 850px) {
+  #editor {
+    --p: 18px;
+  }
+  #editor .caption {
+    margin-bottom: 6px;
+  }
+  #colorPad {
+    height: 63px;
+  }
+  .toneControls,
+  #swatches {
+    margin: 10px 0;
+  }
+  #samples,
+  #borderBox {
+    padding-top: 10px;
+  }
+  #samples {
+    margin-top: 10px;
+  }
+  #papers button {
+    font-size: 11px;
+  }
+  .actions button,
+  .actions #copy {
+    height: 40px;
+  }
+  .sample,
+  #upload {
+    aspect-ratio: 1.8;
+  }
+}
+@media (max-width: 1000px) {
+  .pan .canvas {
+    width: 100vw;
+  }
+  #panToggle {
+    height: 33px;
+    padding: 0 9px;
+    font-size: 12px;
+  }
+  .pan .shell {
+    padding: 11px !important;
+  }
+  .pan:not(.editing) .canvas {
+    background: #0a0a0a;
+  }
+  .pan:not(.editing) .shell {
+    box-shadow: none !important;
+    background: #0a0a0a !important;
+  }
+  .pan:not(.editing) .shell:before {
+    display: none;
+  }
+  .pan:not(.editing) .screen {
+    border-radius: 16px;
+  }
+  .pan:not(.editing) #phone {
+    filter: none;
+  }
+  #papers button {
+    font-size: 11px;
+    padding: 0 4px;
+  }
+  #banks button {
+    font-size: 11px;
+  }
+  .toneControls {
+    gap: 12px;
+  }
+}
+@media (orientation: portrait) and (max-width: 1000px) {
+  .pan:not(.editing) .canvas:after {
+    content: "Xoay ngang điện thoại để ngắm XPan";
+    position: absolute;
+    bottom: 15%;
+    font-size: 13px;
+    color: #b6b6b6;
+  }
+}
+@media (max-width: 440px) {
+  .head-actions {
+    gap: 10px;
+  }
+  #mobileSamples svg,
+  #open-editor svg {
+    display: none;
+  }
+  #open-editor {
+    padding: 0 9px;
+  }
+}
+@media (max-width: 365px) {
+  .brand {
+    font-size: 0;
+    gap: 0;
+  }
+  #papers button:not(:first-child):before {
+    display: none;
+  }
+}
+@media (max-width: 1000px) and (orientation: landscape) and (max-height: 540px) {
+  .pan .top {
+    display: none;
+  }
+  .pan main,
+  .pan .canvas {
+    height: 100dvh;
+    min-height: 0;
+  }
+  .pan.editing #editor {
+    width: 45vw;
+    max-width: 400px;
+    height: 100dvh;
+    left: auto;
+    right: 0;
+    border-radius: 18px 0 0 18px;
+  }
+  .pan.editing main {
+    justify-content: flex-start;
+  }
+  .pan.editing .canvas {
+    height: 100dvh;
+    width: calc(100vw - min(45vw, 400px));
+  }
+  .pan.editing .panel-heading {
+    margin-bottom: 6px;
+  }
+  .pan.editing .actions button {
+    height: 35px;
+  }
+}

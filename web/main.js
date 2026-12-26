@@ -19,7 +19,7 @@ const button = (box, title, fn, props = {}) => {
   box.append(b);
   return b;
 };
-const compact = matchMedia("(max-width:800px)"),
+const compact = matchMedia("(max-width:1000px)"),
   edge = matchMedia("(max-width:520px) and (orientation:portrait)");
 const nav = [
   ["night", "Đêm", "夜景"],
@@ -28,6 +28,7 @@ const nav = [
   ["photo", "Ảnh", "照片"],
   ["people", "Chân dung", "人像"],
   ["gr", "RICOH GR", "理光GR"],
+  ["xpan", "XPan", "XPan"],
   ["high", "Hi-Res", "高像素"],
   ["more", "Thêm", "更多"],
 ];
@@ -104,6 +105,7 @@ listen("info", () =>
   ),
 );
 function fit() {
+  if (mode === "xpan") return fitPan();
   const box = q(".canvas").getBoundingClientRect(),
     m = edge.matches && !ed();
   const pad = m ? 0 : ed() ? 16 : 6;
@@ -123,19 +125,11 @@ function fit() {
   scn.style.setProperty("--upper", (m ? clamp((H - 598) * 0.29 + 42, 48, 90) : 105) + "px");
   scn.style.setProperty("--lower", (m ? clamp((H - 578) * 0.27 + 84, 91, 144) : 138) + "px");
   scn.style.setProperty("--pad", (m ? Math.max(0, Math.min(12, (H - 670) / 8)) : 22) + "px");
-  const asp =
-    mode === "xpan"
-      ? 65 / 24
-      : mode === "video"
-        ? 9 / 16
-        : mode === "gr"
-          ? 2 / 3
-          : [0, 3 / 4, 1, 9 / 16][ratio];
+  const asp = mode === "video" ? 9 / 16 : mode === "gr" ? 2 / 3 : [0, 3 / 4, 1, 9 / 16][ratio];
   const fh = $("finder").clientHeight,
     hh = asp ? Math.min(fh, 390 / asp) : fh,
     ww = asp ? Math.min(390, asp * fh) : 390;
-  $("view").style.inset =
-    (fh - hh) * (mode === "xpan" ? 0.42 : 0.5) + "px auto auto " + (390 - ww) * 0.5 + "px";
+  $("view").style.inset = (fh - hh) * 0.5 + "px auto auto " + (390 - ww) * 0.5 + "px";
   $("view").style.width = ww + "px";
   $("view").style.height = hh + "px";
   center();
@@ -260,6 +254,7 @@ function pick(id) {
   paint();
 }
 function sync() {
+  studioSync();
   $("lookname").textContent = name();
   $("code").textContent = s.id < 0 ? "Gốc" : groups[Math.floor(s.id / 5)] + " · " + key();
   all("#swatches button").forEach((b) => active(b, Number(b.dataset.look) === s.id));
@@ -276,8 +271,7 @@ function sync() {
   $("lookTag").textContent = s.id >= 0 ? key() + " · " + name() : "Tuỳ chỉnh";
   show($("lookTag"), !!on && mode !== "gr");
   $("looks").classList.toggle("active", !!on);
-  if (mode === "gr")
-    $("flip").innerHTML = '<span class="grlook">' + (s.id === 5 ? "Std" : key()) + "</span>";
+  if (mode === "gr") $("flip").innerHTML = '<span class="grlook">' + (s.id === 5 ? "Std" : key()) + "</span>";
 }
 groups.forEach((name, i) =>
   button($("banks"), name, () => {
@@ -327,7 +321,9 @@ listen("copy", async () => {
     " · " +
     (mode === "gr" ? zoom + " mm" : zoom + "×") +
     " · EV " +
-    (ex / 3).toFixed(1);
+    (ex / 3).toFixed(1) +
+    " · Khung " +
+    papers[paper];
   try {
     await navigator.clipboard.writeText(code);
     note("Đã sao chép thiết lập màu");
@@ -410,19 +406,37 @@ function zoomDraw() {
           : mode === "people"
             ? [1, 2, 3, 6]
             : [0.6, 1, 2, 3, 6];
-  if (!steps.includes(zoom)) {
+  if (mode !== "gr" && !steps.includes(zoom)) {
     steps.push(zoom);
     steps.sort((a, b) => a - b);
   }
   const wrap = $("zoom");
   wrap.replaceChildren();
   for (let n of steps) {
-    const b = button(wrap, n + (mode === "gr" ? " mm" : "×"), () => setZ(n), { "data-z": n });
+    const alt = n === 28 ? 35 : 50;
+    const value = mode === "gr" && zoom === alt ? alt : n;
+    const b = button(
+      wrap,
+      value + (mode === "gr" ? " mm" : "×"),
+      () => (mode === "gr" ? grTap(n, alt) : setZ(n)),
+      { "data-z": n },
+    );
     b.innerHTML =
-      mode === "gr" ? "<span>" + n + '<small class="mm">mm</small></span>' : n + (n === zoom ? "×" : "");
-    active(b, n === zoom);
+      mode === "gr" ? "<span>" + value + '<small class="mm">mm</small></span>' : n + (n === zoom ? "×" : "");
+    active(b, value === zoom);
   }
   transform();
+}
+let lastFocal = 0,
+  lastTime = -1000;
+function grTap(base, alt) {
+  const now = performance.now(),
+    cropped = zoom === alt;
+  const twice = lastFocal === base && now - lastTime <= 350 && zoom === base;
+  lastTime = twice || cropped ? -1000 : now;
+  lastFocal = base;
+  zoom = twice ? alt : base;
+  zoomDraw();
 }
 function setZ(n) {
   zoom =
@@ -440,7 +454,7 @@ function center() {
 }
 function tabs() {
   $("modes").replaceChildren();
-  const items = mode === "xpan" ? [...nav.slice(0, -1), ["xpan", "XPan", "XPan"], nav.at(-1)] : nav;
+  const items = nav;
   for (const [key, vi, zh] of items) {
     const b = button($("modes"), cn ? zh : vi, () => change(key), { "data-mode": key });
     b.disabled = busy();
@@ -458,6 +472,7 @@ function change(k) {
   show($("evbox"), false);
   $("screen").classList.remove("clean");
   if (mode === "xpan" && preXpan) {
+    panLook = { ...s };
     s = preXpan;
     preXpan = null;
   }
@@ -469,13 +484,14 @@ function change(k) {
     lastLook = { ...s };
     s = { ...grLook };
   }
+  lastTime = -1000;
   mode = k;
   ex = 0;
   zoom = k === "people" ? 2 : k === "gr" ? 28 : 1;
   if (["gr", "high", "xpan", "land"].includes(k)) front = false;
   if (k === "xpan") {
     preXpan = { ...s };
-    s = { ...init(), id: 14, bank: 2 };
+    s = { ...panLook };
   }
   if (!pinned) load(front || mode === "people" ? 1 : mode === "night" ? 2 : 0);
   swatches();
@@ -600,6 +616,7 @@ function tools() {
   menu();
 }
 function render() {
+  document.body.classList.toggle("pan", mode === "xpan");
   const gr = mode === "gr",
     vid = mode === "video";
   $("screen").dataset.mode = mode;
@@ -646,7 +663,7 @@ function details(text) {
 }
 function more() {
   pop("Chế độ chụp");
-  for (let [k, v, z] of nav.slice(0, -1).concat([["xpan", "XPan", "XPan"]]))
+  for (let [k, v, z] of nav.slice(0, -1))
     line(
       cn ? z : v,
       k === mode ? "✓" : k === "xpan" ? "65:24" : k === "high" ? resolution + " MP" : "›",
@@ -726,13 +743,18 @@ function frame() {
   paint();
   const v = $("view"),
     img = $("scene"),
-    r = v.clientWidth / v.clientHeight;
+    r = mode === "xpan" ? 65 / 24 : v.clientWidth / v.clientHeight;
   const out = document.createElement("canvas"),
     scale = mode === "gr" ? zoom / 28 : front ? zoom : zoom < 1 ? 1 + (zoom - 0.6) * 0.475 : 1.19 * zoom;
   const w = Math.min(img.width, img.height * r) / scale,
     h = w / r;
   out.width = Math.round(w);
   out.height = Math.round(h);
+  if (mode === "xpan") {
+    const blocks = Math.max(1, Math.floor(w / 65));
+    out.width = 65 * blocks;
+    out.height = 24 * blocks;
+  }
   const g = out.getContext("2d");
   g.filter = img.style.filter;
   if (front) {
@@ -741,7 +763,7 @@ function frame() {
   }
   const y0 = (img.height - h * scale) / 2 + (h * scale - h) * (sc === 1 ? 0.17 : 0.5);
   g.drawImage(img, (img.width - w) / 2, y0, w, h, 0, 0, out.width, out.height);
-  return out.toDataURL("image/jpeg", 0.97);
+  return matte(out).toDataURL("image/jpeg", 0.97);
 }
 function capture(sec) {
   if (!source) return;
@@ -838,6 +860,7 @@ function distance() {
 }
 function shift(dir) {
   const i = nav.findIndex((x) => mode === x[0]);
+  if (mode === "xpan") return;
   if (i < 0) return change("photo");
   if (nav[i + dir]) change(nav[i + dir][0]);
 }
@@ -918,6 +941,7 @@ $("rail").addEventListener(
 );
 const shutter = $("shutter");
 shutter.onpointerdown = (e) => {
+  if (mode === "xpan") return;
   drag = e.clientY;
   dragged = false;
   shutter.setPointerCapture(e.pointerId);
@@ -948,6 +972,9 @@ function reset() {
   clearInterval(tick);
   clearInterval(count);
   count = video = 0;
+  paper = 0;
+  preXpan = null;
+  panLook = { ...init(), id: 10, bank: 2 };
   s = init();
   grLook = { ...init(), id: 5, bank: 1 };
   lastLook = init();
@@ -992,5 +1019,9 @@ window.addEventListener("keydown", (e) => {
     shoot();
   }
 });
+setupStudio();
 reset();
+const query = new URLSearchParams(location.search);
+if (query.get("mode") === "xpan") change("xpan");
+if (query.get("mode") === "gr") change("gr");
 document.fonts.ready.then(fit);
