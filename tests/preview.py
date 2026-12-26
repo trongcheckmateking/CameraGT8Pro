@@ -15,7 +15,7 @@ def open_view(browser, url, width, height, mobile, errors):
     page.on("pageerror", lambda exc: errors.append(str(exc)))
     page.goto(url)
     page.evaluate("document.fonts.ready")
-    page.locator("#swatches img").first.wait_for()
+    page.locator("#swatches img").first.wait_for(state="attached")
     return page
 
 
