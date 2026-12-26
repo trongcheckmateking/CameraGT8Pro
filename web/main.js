@@ -1,0 +1,996 @@
+"use strict";
+const $ = (id) => document.getElementById(id),
+  q = (s) => document.querySelector(s),
+  all = (s) => Array.from(document.querySelectorAll(s));
+const icon = (k) => '<svg aria-hidden="true"><use href="#i-' + k + '"/></svg>';
+const show = (e, on) => {
+    e.hidden = !on;
+  },
+  active = (b, on) => b.setAttribute("aria-pressed", String(!!on));
+const listen = (id, f) => ($(id).onclick = f);
+const button = (box, title, fn, props = {}) => {
+  const b = document.createElement("button");
+  b.type = "button";
+  b.onclick = fn;
+  b.title = title;
+  b.setAttribute("aria-label", title);
+  b.textContent = title;
+  for (const k in props) b.setAttribute(k, props[k]);
+  box.append(b);
+  return b;
+};
+const compact = matchMedia("(max-width:800px)"),
+  edge = matchMedia("(max-width:520px) and (orientation:portrait)");
+const nav = [
+  ["night", "Đêm", "夜景"],
+  ["land", "Phong cảnh", "风光"],
+  ["video", "Video", "视频"],
+  ["photo", "Ảnh", "照片"],
+  ["people", "Chân dung", "人像"],
+  ["gr", "RICOH GR", "理光GR"],
+  ["high", "Hi-Res", "高像素"],
+  ["more", "Thêm", "更多"],
+];
+const modeName = () => nav.find((x) => x[0] === mode)?.[cn ? 2 : 1] || "XPan";
+const init = () => ({ id: -1, bank: 0, amount: 100, tone: 0, chroma: 0 });
+let preXpan = null,
+  s = init(),
+  grLook = { ...init(), bank: 1, id: 5 },
+  lastLook = init(),
+  mode = "photo",
+  sc = 0,
+  front = false,
+  zoom = 1,
+  ex = 0,
+  cn = false,
+  grid = false,
+  live = false,
+  sport = false,
+  flash = 0,
+  delay = 0,
+  snap = 0,
+  pro = false,
+  raw = false,
+  resolution = 200,
+  ratio = 0,
+  fps = 30,
+  quality = "4K",
+  pinned = false,
+  video = 0,
+  tick = 0,
+  count = 0,
+  saved = null,
+  hold = false,
+  user = "",
+  source = null,
+  sourceNo = 0,
+  refreshTimer,
+  toastTimer,
+  hintTimer,
+  reticle;
+const reduced = matchMedia("(prefers-reduced-motion:reduce)");
+const animate = (el, frames, duration = 200) => el.animate(frames, reduced.matches ? 0 : duration);
+const busy = () => !!(video || count),
+  ed = () => document.body.classList.contains("editing");
+const tips = (msg, ms = 1550) => {
+  clearTimeout(hintTimer);
+  $("hint").textContent = msg;
+  show($("hint"), true);
+  hintTimer = setTimeout(() => show($("hint"), false), ms);
+};
+function note(msg) {
+  clearTimeout(toastTimer);
+  $("toast").textContent = msg;
+  show($("toast"), true);
+  toastTimer = setTimeout(() => show($("toast"), false), 2400);
+}
+function dialog(title, str, txt) {
+  $("dialog-title").textContent = title;
+  $("body-text").textContent = str;
+  if (txt) {
+    const t = document.createElement("textarea");
+    t.readOnly = true;
+    t.value = txt;
+    $("body-text").append(t);
+  }
+  $("dialog").showModal();
+  if (txt) q("#dialog textarea").select();
+}
+listen("dialog-close", () => $("dialog").close());
+listen("info", () =>
+  dialog(
+    "Mô phỏng màu",
+    "Ảnh mẫu từ Unsplash. Ảnh bạn chọn được xử lý cục bộ. Tất cả bảng màu do Nét GT tự phối, lấy cảm hứng từ các phong cách được ghi tên. Thông số máy, lấy nét, tỉ lệ zoom, ảnh động và quay video đều được mô phỏng. Không sử dụng camera hay micro.",
+  ),
+);
+function fit() {
+  const box = q(".canvas").getBoundingClientRect(),
+    m = edge.matches && !ed();
+  const pad = m ? 0 : ed() ? 16 : 6;
+  const w = m ? 390 : 412,
+    h = m ? clamp((390 * box.height) / box.width, 490, 1030) : 871;
+  const scale = Math.min((box.width - pad) / w, (box.height - pad) / h);
+  const ph = $("phone"),
+    sh = q(".shell"),
+    scn = $("screen");
+  ph.style.setProperty("--scale", scale);
+  ph.style.width = w * scale + "px";
+  ph.style.height = h * scale + "px";
+  sh.style.width = w + "px";
+  sh.style.height = h + "px";
+  const H = m ? h : 849;
+  scn.style.height = H + "px";
+  scn.style.setProperty("--upper", (m ? clamp((H - 598) * 0.29 + 42, 48, 90) : 105) + "px");
+  scn.style.setProperty("--lower", (m ? clamp((H - 578) * 0.27 + 84, 91, 144) : 138) + "px");
+  scn.style.setProperty("--pad", (m ? Math.max(0, Math.min(12, (H - 670) / 8)) : 22) + "px");
+  const asp =
+    mode === "xpan"
+      ? 65 / 24
+      : mode === "video"
+        ? 9 / 16
+        : mode === "gr"
+          ? 2 / 3
+          : [0, 3 / 4, 1, 9 / 16][ratio];
+  const fh = $("finder").clientHeight,
+    hh = asp ? Math.min(fh, 390 / asp) : fh,
+    ww = asp ? Math.min(390, asp * fh) : 390;
+  $("view").style.inset =
+    (fh - hh) * (mode === "xpan" ? 0.42 : 0.5) + "px auto auto " + (390 - ww) * 0.5 + "px";
+  $("view").style.width = ww + "px";
+  $("view").style.height = hh + "px";
+  center();
+}
+function editor(on, sample = false) {
+  if (!compact.matches && !document.body.classList.contains("solo")) {
+    if (on) {
+      if (!sample) $("banks").scrollIntoView({ block: "nearest" });
+      animate(sample ? $("samples") : $("swatches"), [{ opacity: 0.28 }, { opacity: 1 }], 260);
+    }
+    return;
+  }
+  if (document.body.classList.contains("solo")) solo(false);
+  document.body.classList.toggle("editing", on && compact.matches);
+  document.body.classList.toggle("samples", sample && ed());
+  $("title").textContent = sample && ed() ? "Ảnh mẫu" : "Bảng màu";
+  $("screen").inert = ed();
+  $("open-editor").setAttribute("aria-expanded", String(ed()));
+  q(".edit-scroll").scrollTop = 0;
+  fit();
+  requestAnimationFrame(fit);
+}
+function solo(on) {
+  document.body.classList.toggle("solo", on);
+  fit();
+}
+listen("expand", () => solo(true));
+listen("leave", () => solo(false));
+listen("mobileSamples", () => editor(true, true));
+listen("open-editor", () => editor(true));
+listen("close-editor", () => editor(false));
+q(".canvas").addEventListener(
+  "click",
+  (e) => {
+    if (ed()) {
+      e.stopPropagation();
+      editor(false);
+    }
+  },
+  true,
+);
+window.addEventListener("resize", () => {
+  if (!compact.matches && ed()) {
+    document.body.classList.remove("editing", "samples");
+    $("screen").inert = false;
+    $("title").textContent = "Bảng màu";
+  }
+  fit();
+});
+new ResizeObserver(fit).observe(q(".canvas"));
+// Color processing. Prepare only the visible group and the current input size.
+const lut = new Map(),
+  tiles = new Map();
+function table(i) {
+  if (i < 0) return null;
+  if (!lut.has(i)) lut.set(i, buildLut(i));
+  return lut.get(i);
+}
+const name = () => (s.id < 0 ? "Ảnh gốc" : styles[s.id][1]),
+  key = () => (s.id < 0 ? "OFF" : styles[s.id][0]);
+function scratch(image, max) {
+  const sc = Math.min(1, max / Math.max(image.naturalWidth, image.naturalHeight));
+  const c = document.createElement("canvas");
+  c.width = Math.round(image.naturalWidth * sc) || 1;
+  c.height = Math.round(image.naturalHeight * sc) || 1;
+  const ctx = c.getContext("2d", { willReadFrequently: true });
+  ctx.imageSmoothingQuality = "high";
+  ctx.drawImage(image, 0, 0, c.width, c.height);
+  return ctx.getImageData(0, 0, c.width, c.height);
+}
+function draw(c, from, id, amt, tone, chroma) {
+  if (c.width !== from.width) c.width = from.width;
+  if (c.height !== from.height) c.height = from.height;
+  const ctx = c.getContext("2d");
+  if ((id < 0 || amt === 0) && !tone && !chroma) ctx.putImageData(from, 0, 0);
+  else {
+    const d = ctx.createImageData(from.width, from.height);
+    colorPixels(from.data, d.data, table(id), amt, tone, chroma);
+    ctx.putImageData(d, 0, 0);
+  }
+}
+function paint(low = false) {
+  if (!source) return;
+  clearTimeout(refreshTimer);
+  draw($("scene"), low ? source.small : source.big, s.id, s.amount, s.tone, s.chroma);
+  if (low) refreshTimer = setTimeout(() => paint(), 102);
+}
+function tile(i) {
+  if (!tiles.has(i)) {
+    const c = document.createElement("canvas");
+    draw(c, source.tile, i, 100, 0, 0);
+    tiles.set(i, c.toDataURL("image/jpeg", 0.93));
+  }
+  return tiles.get(i);
+}
+function swatches() {
+  all("#banks button").forEach((b, i) => active(b, i === s.bank));
+  const wrap = $("swatches");
+  wrap.replaceChildren();
+  if (!source) return;
+  for (let i = -1; i < 5; i++) {
+    const id = i === -1 ? -1 : s.bank * 5 + i,
+      b = button(wrap, id < 0 ? "Ảnh gốc" : styles[id][0] + " · " + styles[id][1], () => pick(id), {
+        "data-look": id,
+      });
+    const img = new Image();
+    img.src = tile(id);
+    img.alt = "";
+    b.textContent = id < 0 ? "Gốc" : styles[id][0];
+    b.prepend(img);
+    active(b, id === s.id);
+  }
+}
+function pick(id) {
+  s.id = id;
+  if (id < 0) {
+    s.tone = 0;
+    s.chroma = 0;
+  }
+  if (s.amount === 0) s.amount = 100;
+  sync();
+  paint();
+}
+function sync() {
+  $("lookname").textContent = name();
+  $("code").textContent = s.id < 0 ? "Gốc" : groups[Math.floor(s.id / 5)] + " · " + key();
+  all("#swatches button").forEach((b) => active(b, Number(b.dataset.look) === s.id));
+  for (const [id, out] of [
+    ["amount", "pct"],
+    ["tone", "toneval"],
+    ["chroma", "chromaval"],
+  ]) {
+    $(id).value = s[id];
+    $(out).textContent = (s[id] > 0 && id !== "amount" ? "+" : "") + s[id] + (id === "amount" ? "%" : "");
+    $(id).style.setProperty("--pos", (id === "amount" ? s[id] : 50 + s[id] / 2) + "%");
+  }
+  const on = (s.id >= 0 && s.amount > 0) || s.tone || s.chroma;
+  $("lookTag").textContent = s.id >= 0 ? key() + " · " + name() : "Tuỳ chỉnh";
+  show($("lookTag"), !!on && mode !== "gr");
+  $("looks").classList.toggle("active", !!on);
+  if (mode === "gr")
+    $("flip").innerHTML = '<span class="grlook">' + (s.id === 5 ? "Std" : key()) + "</span>";
+}
+groups.forEach((name, i) =>
+  button($("banks"), name, () => {
+    s.bank = i;
+    swatches();
+    pick(i * 5);
+  }),
+);
+for (let id of ["amount", "tone", "chroma"]) {
+  $(id).oninput = (e) => {
+    if (s.id < 0 && id !== "amount") s.id = s.bank * 5;
+    s[id] = Number(e.target.value);
+    sync();
+    paint(true);
+  };
+  $(id).onchange = () => paint();
+}
+function original(on) {
+  hold = on;
+  show($("plain"), on);
+  $("ab").classList.toggle("on", on);
+  $("ab").lastChild.textContent = on ? "Ảnh gốc" : "Giữ xem gốc";
+}
+$("ab").onpointerdown = (e) => {
+  e.currentTarget.setPointerCapture(e.pointerId);
+  original(true);
+};
+$("ab").onlostpointercapture = () => original(false);
+$("ab").oncontextmenu = (e) => e.preventDefault();
+$("ab").onkeydown = (e) => {
+  if (e.key === " " || e.key === "Enter") original(true);
+};
+$("ab").onkeyup = () => original(false);
+window.addEventListener("blur", () => original(false));
+listen("copy", async () => {
+  const code =
+    "Nét GT · realme GT 8 Pro · " +
+    modeName() +
+    " · " +
+    (s.id < 0 ? "Gốc" : groups[s.bank] + " " + key() + " " + name()) +
+    " · Cường độ " +
+    s.amount +
+    "% · Độ sáng " +
+    s.tone +
+    " · Độ đậm " +
+    s.chroma +
+    " · " +
+    (mode === "gr" ? zoom + " mm" : zoom + "×") +
+    " · EV " +
+    (ex / 3).toFixed(1);
+  try {
+    await navigator.clipboard.writeText(code);
+    note("Đã sao chép thiết lập màu");
+  } catch {
+    dialog("Mã màu", "Sao chép dòng dưới đây để gửi lại.", code);
+  }
+});
+const sampleUrl = () => (sc === 3 ? user : photos[sc]);
+function load(n, pin = false) {
+  if (pin) pinned = true;
+  const id = ++sourceNo,
+    img = new Image(),
+    url = n === 3 ? user : photos[n];
+  img.onload = () => {
+    if (id !== sourceNo) return;
+    sc = n;
+    const big = scratch(img, 1500);
+    source = { big, small: scratch(img, 520), tile: scratch(img, 148) };
+    tiles.clear();
+    draw($("plain"), big, -1, 0, 0, 0);
+    swatches();
+    paint();
+    transform();
+    if (!saved) $("thumb").src = url;
+    all(".sample").forEach((b, i) => active(b, i === n));
+    $("upload").classList.toggle("mine", n === 3);
+    $("upload").style.backgroundImage = n === 3 ? "url(" + url + ")" : "";
+  };
+  img.onerror = () => note("Không đọc được ảnh này");
+  img.src = url;
+}
+photos.forEach((url, i) => {
+  const b = button($("samplelist"), ["Bờ biển", "Chân dung", "Phố đêm"][i], () => load(i, true), {
+    class: "sample",
+    "data-n": i,
+  });
+  b.innerHTML = '<img alt="">' + icon("check");
+  b.querySelector("img").src = url;
+});
+button($("samplelist"), "Chọn ảnh trên máy", () => $("file").click(), { id: "upload" }).innerHTML =
+  icon("add");
+$("file").onchange = (e) => {
+  const f = e.target.files[0];
+  e.target.value = "";
+  if (!f) return;
+  if (!["image/jpeg", "image/png", "image/webp", "image/avif"].includes(f.type))
+    return note("Chọn JPEG, PNG, WebP hoặc AVIF");
+  const im = new Image(),
+    url = URL.createObjectURL(f);
+  im.onerror = () => {
+    URL.revokeObjectURL(url);
+    note("Không đọc được ảnh này");
+  };
+  im.onload = () => {
+    if (user) URL.revokeObjectURL(user);
+    user = url;
+    load(3, true);
+  };
+  im.src = url;
+};
+function transform() {
+  const v = mode === "gr" ? zoom / 28 : front ? zoom : zoom < 1 ? 1 + (zoom - 0.6) * 0.475 : 1.19 * zoom;
+  for (let c of [$("scene"), $("plain")]) {
+    c.style.transformOrigin = sc === 1 ? "50% 17%" : "50% 50%";
+    c.style.transform = "scale(" + (front ? -v : v) + "," + v + ")";
+    c.style.filter = "brightness(" + Math.pow(2, ex / 4.5) + ")";
+  }
+  $("ev").value = ex;
+  $("ev").style.setProperty("--pos", ((ex + 6) / 12) * 100 + "%");
+  $("evval").textContent = (ex > 0 ? "+" : "") + (ex / 3).toFixed(1);
+}
+function zoomDraw() {
+  let steps =
+    mode === "gr"
+      ? [28, 40]
+      : front
+        ? [1, 2]
+        : mode === "high"
+          ? [0.6, 1, 3, 6]
+          : mode === "people"
+            ? [1, 2, 3, 6]
+            : [0.6, 1, 2, 3, 6];
+  if (!steps.includes(zoom)) {
+    steps.push(zoom);
+    steps.sort((a, b) => a - b);
+  }
+  const wrap = $("zoom");
+  wrap.replaceChildren();
+  for (let n of steps) {
+    const b = button(wrap, n + (mode === "gr" ? " mm" : "×"), () => setZ(n), { "data-z": n });
+    b.innerHTML =
+      mode === "gr" ? "<span>" + n + '<small class="mm">mm</small></span>' : n + (n === zoom ? "×" : "");
+    active(b, n === zoom);
+  }
+  transform();
+}
+function setZ(n) {
+  zoom =
+    mode === "gr"
+      ? n > 34
+        ? 40
+        : 28
+      : clamp(Math.round(n * 10) / 10, front || mode === "people" ? 1 : 0.6, front ? 2 : 6);
+  zoomDraw();
+}
+function center() {
+  const b = q("#modes [aria-pressed=true]");
+  if (!b) return;
+  $("modes").style.transform = "translateX(" + (-b.offsetLeft - b.offsetWidth * 0.5) + "px)";
+}
+function tabs() {
+  $("modes").replaceChildren();
+  const items = mode === "xpan" ? [...nav.slice(0, -1), ["xpan", "XPan", "XPan"], nav.at(-1)] : nav;
+  for (const [key, vi, zh] of items) {
+    const b = button($("modes"), cn ? zh : vi, () => change(key), { "data-mode": key });
+    b.disabled = busy();
+    active(b, key === mode);
+  }
+  center();
+}
+// Only GR and XPan keep their own selections. Return to the last everyday look when leaving.
+function change(k) {
+  if (busy()) return;
+  if (k === "more") return more();
+  if (k === mode) return;
+  reticle?.cancel();
+  show($("hint"), false);
+  show($("evbox"), false);
+  $("screen").classList.remove("clean");
+  if (mode === "xpan" && preXpan) {
+    s = preXpan;
+    preXpan = null;
+  }
+  if (mode === "gr") {
+    grLook = { ...s };
+    s = { ...lastLook };
+  }
+  if (k === "gr") {
+    lastLook = { ...s };
+    s = { ...grLook };
+  }
+  mode = k;
+  ex = 0;
+  zoom = k === "people" ? 2 : k === "gr" ? 28 : 1;
+  if (["gr", "high", "xpan", "land"].includes(k)) front = false;
+  if (k === "xpan") {
+    preXpan = { ...s };
+    s = { ...init(), id: 14, bank: 2 };
+  }
+  if (!pinned) load(front || mode === "people" ? 1 : mode === "night" ? 2 : 0);
+  swatches();
+  render();
+  paint();
+  animate($("view"), [{ opacity: 0.52 }, { opacity: 1 }], 250);
+}
+function toggleEV() {
+  show($("evbox"), $("evbox").hidden);
+}
+$("ev").oninput = (e) => {
+  ex = +e.target.value;
+  transform();
+  tools();
+};
+listen("evreset", () => {
+  ex = 0;
+  transform();
+  tools();
+});
+function tools() {
+  const w = $("tools");
+  w.replaceChildren();
+  const act = (k, title, html, f, on = false) => {
+    const b = button(
+      w,
+      title,
+      () => {
+        if (!busy()) {
+          if (k !== "evbtn") show($("evbox"), false);
+          f();
+        }
+      },
+      { id: k },
+    );
+    b.innerHTML = html;
+    active(b, on);
+    b.disabled = busy();
+    return b;
+  };
+  const bolt = () =>
+    act(
+      "bolt",
+      "Đèn flash",
+      icon("bolt") + (flash === 2 ? "<small>A</small>" : ""),
+      () => {
+        flash = (flash + 1) % 3;
+        tools();
+        tips(["Tắt flash", "Bật flash", "Flash tự động"][flash]);
+      },
+      flash !== 0,
+    ).classList.toggle("off", !flash);
+  const ev = () => act("evbtn", "Bù sáng", '<span class="frameicon">EV</span>', toggleEV, ex !== 0);
+  const menu = () => act("menu", "Tùy chọn", icon("menu"), settings);
+  if (mode === "high") {
+    act("mp", "Độ phân giải", '<span class="mp">' + resolution + "<small>MP</small></span>", () => {
+      resolution = resolution === 200 ? 50 : 200;
+      tools();
+      tips(resolution + " MP · Mô phỏng");
+    });
+    return;
+  }
+  bolt();
+  if (mode === "gr")
+    act(
+      "raw",
+      "Định dạng",
+      '<span class="ring">' + (raw ? "RAW" : "JPG") + "</span>",
+      () => {
+        raw = !raw;
+        tools();
+        tips("Mô phỏng " + (raw ? "RAW" : "JPG"));
+      },
+      raw,
+    );
+  ev();
+  if (mode === "gr")
+    act(
+      "snap",
+      "Snap Focus",
+      '<span class="snap">Snap</span>',
+      () => {
+        snap = (snap + 1) % 6;
+        tools();
+        tips("Snap · " + ["Tắt", "1 m", "1,5 m", "2 m", "3,5 m", "∞"][snap]);
+      },
+      snap > 0,
+    );
+  else if (mode === "video") {
+    act("videoSize", "Độ phân giải", quality, () => {
+      quality = quality === "4K" ? "1080P" : "4K";
+      tools();
+    });
+    act("fps", "Tốc độ khung hình", fps + " fps", () => {
+      fps = fps === 30 ? 60 : 30;
+      tools();
+    });
+  } else {
+    act(
+      "live",
+      "Ảnh động",
+      icon("live"),
+      () => {
+        live = !live;
+        tips(live ? "Bật ảnh động · Mô phỏng" : "Tắt ảnh động");
+        tools();
+      },
+      live,
+    ).classList.toggle("off", !live);
+    act(
+      "sport",
+      "Chụp chuyển động",
+      icon("sport"),
+      () => {
+        sport = !sport;
+        tips(sport ? "Bật chụp chuyển động" : "Tắt chụp chuyển động");
+        tools();
+      },
+      sport,
+    );
+  }
+  menu();
+}
+function render() {
+  const gr = mode === "gr",
+    vid = mode === "video";
+  $("screen").dataset.mode = mode;
+  $("shutter").className = vid ? "video" + (video ? " record" : "") : "";
+  $("shutter").setAttribute("aria-label", video ? "Dừng quay" : vid ? "Quay thử" : "Chụp thử");
+  $("flip").setAttribute("aria-label", gr ? "Tông phim" : "Đổi camera");
+  if (!gr) $("flip").innerHTML = icon("flip");
+  show($("flip"), mode !== "high" && mode !== "land" && mode !== "xpan");
+  $("flip").disabled = busy();
+  $("album").disabled = busy();
+  show($("looks"), !gr && mode !== "high");
+  show($("full"), gr);
+  show($("grpro"), gr);
+  all("#grpro span").forEach((b, i) => b.classList.toggle("selected", i === Number(pro)));
+  show(q(".guides"), grid);
+  show($("recording"), !!video);
+  tabs();
+  tools();
+  sync();
+  zoomDraw();
+  fit();
+}
+function pop(t) {
+  $("ptitle").textContent = t;
+  $("content").replaceChildren();
+  show($("popup"), true);
+  q("#popup section").scrollTop = 0;
+  $("shutpop").focus({ preventScroll: true });
+}
+function close() {
+  show($("popup"), false);
+}
+function line(title, value, fn) {
+  const b = button($("content"), title, fn);
+  const text = document.createElement("span");
+  text.textContent = value;
+  b.appendChild(text);
+  return b;
+}
+function details(text) {
+  const p = document.createElement("p");
+  p.textContent = text;
+  $("content").appendChild(p);
+}
+function more() {
+  pop("Chế độ chụp");
+  for (let [k, v, z] of nav.slice(0, -1).concat([["xpan", "XPan", "XPan"]]))
+    line(
+      cn ? z : v,
+      k === mode ? "✓" : k === "xpan" ? "65:24" : k === "high" ? resolution + " MP" : "›",
+      () => {
+        close();
+        change(k);
+      },
+    );
+  line("Tùy chọn", "›", settings);
+}
+function settings() {
+  pop("Tùy chọn");
+  line("Bảng màu", key() + "  ›", () => {
+    close();
+    editor(true);
+  });
+  line("Lưới 3 × 3", grid ? "Bật" : "Tắt", () => {
+    grid = !grid;
+    show(q(".guides"), grid);
+    settings();
+  });
+  line("Hẹn giờ", delay ? delay + " giây" : "Tắt", () => {
+    delay = delay === 0 ? 3 : delay === 3 ? 10 : 0;
+    settings();
+  });
+  if (!["video", "xpan", "gr"].includes(mode))
+    line("Tỉ lệ khung ngắm", ["Tự động", "4:3", "1:1", "16:9"][ratio], () => {
+      ratio = (ratio + 1) % 4;
+      fit();
+      settings();
+    });
+  line("Nhãn chế độ", cn ? "中文" : "Tiếng Việt", () => {
+    cn = !cn;
+    tabs();
+    settings();
+  });
+  line("Tất cả chế độ", "›", more);
+  line("Đặt lại mô phỏng", "↺", () => {
+    close();
+    reset();
+  });
+  details(
+    "Mô phỏng camera realme GT 8 Pro. Các tông màu do Nét GT tự phối. Trang chỉ dùng ảnh mẫu hoặc ảnh bạn chọn.",
+  );
+}
+listen("shutpop", close);
+$("popup").onclick = (e) => {
+  if (e.target === $("popup")) close();
+};
+listen("grpro", () => {
+  pro = !pro;
+  render();
+  if (pro) {
+    show($("evbox"), true);
+    tips("Pro · Chỉnh EV");
+  } else show($("evbox"), false);
+});
+listen("full", () => {
+  $("screen").classList.add("clean");
+  tips("Chạm khung ngắm để hiện lại");
+});
+listen("flip", () => {
+  if (mode === "gr") return editor(true);
+  if (busy()) return;
+  front = !front;
+  zoom = 1;
+  ex = 0;
+  if (!pinned) load(front || mode === "people" ? 1 : mode === "night" ? 2 : 0);
+  zoomDraw();
+  tools();
+  animate($("view"), [{ opacity: 0.3 }, { opacity: 1 }]);
+});
+listen("looks", () => editor(true));
+listen("lookTag", () => editor(true));
+function frame() {
+  clearTimeout(refreshTimer);
+  paint();
+  const v = $("view"),
+    img = $("scene"),
+    r = v.clientWidth / v.clientHeight;
+  const out = document.createElement("canvas"),
+    scale = mode === "gr" ? zoom / 28 : front ? zoom : zoom < 1 ? 1 + (zoom - 0.6) * 0.475 : 1.19 * zoom;
+  const w = Math.min(img.width, img.height * r) / scale,
+    h = w / r;
+  out.width = Math.round(w);
+  out.height = Math.round(h);
+  const g = out.getContext("2d");
+  g.filter = img.style.filter;
+  if (front) {
+    g.translate(out.width, 0);
+    g.scale(-1, 1);
+  }
+  const y0 = (img.height - h * scale) / 2 + (h * scale - h) * (sc === 1 ? 0.17 : 0.5);
+  g.drawImage(img, (img.width - w) / 2, y0, w, h, 0, 0, out.width, out.height);
+  return out.toDataURL("image/jpeg", 0.97);
+}
+function capture(sec) {
+  if (!source) return;
+  const img = frame(),
+    desc =
+      modeName() +
+      " · " +
+      name() +
+      " · " +
+      (mode === "gr" ? zoom + " mm" : zoom + "×") +
+      (sec ? " · " + sec : "");
+  saved = { img, desc, frame: mode === "video" };
+  $("thumb").src = img;
+  if (mode === "xpan")
+    animate(
+      $("scene"),
+      [{ filter: "invert(1)" }, { filter: "grayscale(1)" }, { filter: $("scene").style.filter }],
+      490,
+    );
+  else animate($("lights"), [{ opacity: flash === 1 ? 0.9 : 0.36 }, { opacity: 0 }], 230);
+  animate($("album"), [{ transform: "scale(.67)" }, { transform: "scale(1)" }], 290);
+}
+function timer() {
+  const sec = Math.floor((Date.now() - video) / 1000);
+  $("recording").textContent =
+    String(Math.floor(sec / 60)).padStart(2, "0") + ":" + String(sec % 60).padStart(2, "0");
+}
+function shoot() {
+  if (mode === "video") {
+    if (video) {
+      timer();
+      capture($("recording").textContent);
+      clearInterval(tick);
+      video = 0;
+      tips("Đã lưu khung hình mô phỏng");
+    } else {
+      video = Date.now();
+      timer();
+      tick = setInterval(timer, 220);
+      show($("evbox"), false);
+    }
+    render();
+    return;
+  }
+  if (count) {
+    clearInterval(count);
+    count = 0;
+    show($("hint"), false);
+    render();
+    return;
+  }
+  if (!delay) return capture("");
+  let n = delay;
+  tips(n);
+  count = setInterval(() => {
+    if (--n) {
+      tips(n);
+      return;
+    }
+    clearInterval(count);
+    count = 0;
+    show($("hint"), false);
+    capture("");
+    render();
+  }, 1000);
+  render();
+}
+listen("album", () => {
+  if (!saved) return tips("Chụp thử để xem ảnh ở đây");
+  pop(saved.frame ? "Khung hình mô phỏng" : "Ảnh chụp thử");
+  const img = new Image();
+  img.src = saved.img;
+  img.alt = saved.desc;
+  $("content").append(img);
+  details(saved.desc);
+  const a = document.createElement("a");
+  a.href = saved.img;
+  a.download = "NetGT-demo.jpg";
+  a.innerHTML = icon("download") + "Lưu ảnh mô phỏng";
+  $("content").append(a);
+});
+let down = null,
+  span = 0,
+  base = 1,
+  multi = false,
+  drag,
+  dragged = false,
+  railDrag = 0,
+  cancelTap = false;
+const activePointers = new Map();
+function distance() {
+  const [p, q] = activePointers.values();
+  return Math.hypot(q.x - p.x, q.y - p.y);
+}
+function shift(dir) {
+  const i = nav.findIndex((x) => mode === x[0]);
+  if (i < 0) return change("photo");
+  if (nav[i + dir]) change(nav[i + dir][0]);
+}
+const view = $("view");
+view.onpointerdown = (e) => {
+  const p = { x: e.clientX, y: e.clientY };
+  view.setPointerCapture(e.pointerId);
+  activePointers.set(e.pointerId, p);
+  if (activePointers.size === 1) {
+    multi = false;
+    down = p;
+  }
+  if (activePointers.size === 2) {
+    multi = true;
+    span = distance();
+    base = zoom;
+  }
+};
+view.onpointermove = (e) => {
+  if (!activePointers.has(e.pointerId)) return;
+  activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  if (activePointers.size === 2 && span) setZ((base * distance()) / span);
+};
+view.onpointercancel = (e) => activePointers.delete(e.pointerId);
+view.onpointerup = (e) => {
+  activePointers.delete(e.pointerId);
+  if (multi || !down) return;
+  if ($("screen").classList.contains("clean")) {
+    $("screen").classList.remove("clean");
+    return;
+  }
+  const dx = e.clientX - down.x,
+    dy = e.clientY - down.y;
+  down = null;
+  if (Math.abs(dx) > 36 && Math.abs(dx) > Math.abs(dy)) return shift(dx > 0 ? -1 : 1);
+  if (dy > 52 && Math.abs(dx) < 40 && !busy()) return settings();
+  if (Math.abs(dx) + Math.abs(dy) > 19) return;
+  show($("evbox"), false);
+  const f = $("reticle"),
+    r = view.getBoundingClientRect();
+  f.style.left = ((e.clientX - r.left) * 100) / r.width + "%";
+  f.style.top = ((e.clientY - r.top) * 100) / r.height + "%";
+  reticle?.cancel();
+  reticle = animate(
+    f,
+    [
+      { transform: "scale(1.4)", opacity: 1 },
+      { transform: "scale(1)", opacity: 1, offset: 0.13 },
+      { opacity: 1, offset: 0.84 },
+      { opacity: 0 },
+    ],
+    1400,
+  );
+};
+view.onwheel = (e) => {
+  e.preventDefault();
+  setZ(zoom + (e.deltaY < 0 ? 1 : -1) * (mode === "gr" ? 12 : 0.2));
+};
+$("rail").onpointerdown = (e) => {
+  railDrag = e.clientX;
+  cancelTap = false;
+};
+$("rail").onpointerup = (e) => {
+  if (Math.abs(e.clientX - railDrag) > 36) {
+    cancelTap = true;
+    shift(e.clientX > railDrag ? -1 : 1);
+  }
+};
+$("rail").addEventListener(
+  "click",
+  (e) => {
+    if (cancelTap) {
+      e.stopPropagation();
+      cancelTap = false;
+    }
+  },
+  true,
+);
+const shutter = $("shutter");
+shutter.onpointerdown = (e) => {
+  drag = e.clientY;
+  dragged = false;
+  shutter.setPointerCapture(e.pointerId);
+};
+shutter.onpointermove = (e) => {
+  if (drag == null || busy()) return;
+  const dy = e.clientY - drag;
+  dragged = dy > 24;
+  shutter.firstElementChild.style.transform = "translateY(" + clamp(dy, 0, 17) + "px)";
+};
+shutter.onpointercancel = () => {
+  drag = null;
+  shutter.firstElementChild.style.transform = "";
+};
+shutter.onpointerup = (e) => {
+  if (!busy() && drag != null && (dragged || e.clientY - drag > 24)) {
+    dragged = true;
+    change(mode === "gr" ? "photo" : "gr");
+  }
+  drag = null;
+  shutter.firstElementChild.style.transform = "";
+};
+listen("shutter", (e) => {
+  if (!dragged || e.detail === 0) shoot();
+  dragged = false;
+});
+function reset() {
+  clearInterval(tick);
+  clearInterval(count);
+  count = video = 0;
+  s = init();
+  grLook = { ...init(), id: 5, bank: 1 };
+  lastLook = init();
+  mode = "photo";
+  pinned = front = cn = grid = live = sport = pro = raw = false;
+  flash = delay = ex = ratio = snap = 0;
+  zoom = 1;
+  quality = "4K";
+  resolution = 200;
+  fps = 30;
+  saved = null;
+  show($("evbox"), false);
+  show($("hint"), false);
+  $("screen").classList.remove("clean");
+  if (user) {
+    URL.revokeObjectURL(user);
+    user = "";
+  }
+  load(0);
+  render();
+}
+listen("reset", () => {
+  s = init();
+  sync();
+  swatches();
+  paint();
+  note("Đã đặt lại màu");
+});
+window.addEventListener("keydown", (e) => {
+  if ($("dialog").open) return;
+  if (e.key === "Escape") {
+    if (ed()) editor(false);
+    else if (!$("popup").hidden) close();
+    else if (!$("evbox").hidden) show($("evbox"), false);
+    else solo(false);
+    return;
+  }
+  if (ed() || !$("popup").hidden || e.target.tagName === "INPUT") return;
+  if (e.key === "ArrowLeft" || e.key === "ArrowRight") shift(e.key === "ArrowRight" ? 1 : -1);
+  if (e.key === " " && e.target === document.body) {
+    e.preventDefault();
+    shoot();
+  }
+});
+reset();
+document.fonts.ready.then(fit);
