@@ -1,5 +1,7 @@
 # Phát triển và hiệu chuẩn Nét GT Lab
 
+Xem [hiệu chỉnh từ ảnh review và kiểm thử 0.4.0](calibration.md).
+
 ## Mốc ảnh tự nhiên
 
 [Trang realme Trung Quốc](https://www.realme.com/cn/realme-gt-8-pro) mô tả hướng giảm tạo chi tiết bằng AI, giảm bệt và giảm tăng nét. [Thông số GT 8 Pro](https://www.realme.com/cn/realme-gt-8-pro/specs) là mô tả phần cứng và app gốc. [Onfix](https://onfix.cn/rom/1040703) liệt kê RMX5200_16.0.0.290, Android 16. Trang này yêu cầu mua để xem liên kết tải. Chưa xác nhận đó là firmware xuất xưởng của từng máy. Không dùng tệp từ ROM trong dự án.

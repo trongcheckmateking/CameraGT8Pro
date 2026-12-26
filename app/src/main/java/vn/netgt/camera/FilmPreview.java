@@ -15,24 +15,47 @@ final class FilmPreview {
           + " rgb=mix(c,rgb,adjust.x); float y=dot(rgb,float3(0.2126,0.7152,0.0722));"
           + " rgb=rgb+adjust.y*y*(1.0-y)+(rgb-y)*adjust.z; return"
           + " half4(half3(clamp(rgb,0.0,1.0)),src.a);}";
-  private int cached = -1;
-  private RuntimeShader shader;
   private boolean unavailable;
   private Look last;
+  private Engine lastEngine;
+  private final Layer rendering = new Layer(), color = new Layer();
 
-  boolean attach(TextureView texture, Look style) {
-    if (style == null || !style.active()) {
+  boolean attach(TextureView texture, Look style, Engine engine) {
+    boolean active = style != null && style.active();
+    if (!active && engine == Engine.GT) {
       texture.setRenderEffect(null);
       last = null;
+      lastEngine = null;
       return true;
     }
     if (Build.VERSION.SDK_INT < 33 || unavailable) return false;
-    if (style == last) return true;
+    if (style == last && engine == lastEngine) return true;
     try {
-      if (style.id != cached) {
+      RenderEffect base = engine == Engine.GT ? null : rendering.effect(null, engine);
+      RenderEffect film = active ? color.effect(style, null) : null;
+      texture.setRenderEffect(
+          film == null ? base : base == null ? film : RenderEffect.createChainEffect(film, base));
+      last = style;
+      lastEngine = engine;
+      return true;
+    } catch (RuntimeException | LinkageError | OutOfMemoryError e) {
+      unavailable = true;
+      texture.setRenderEffect(null);
+      Log.w("NetGT", "Using JPEG-only color", e);
+      return false;
+    }
+  }
+
+  private static final class Layer {
+    int cached = -1;
+    RuntimeShader shader;
+
+    RenderEffect effect(Look style, Engine engine) {
+      int id = style == null ? engine.ordinal() : style.id;
+      if (id != cached) {
         int n = FilmCube.N;
         int[] pixels = new int[n * n * n];
-        char[] t = new FilmCube(style.recipe).data;
+        char[] t = (style == null ? FilmCube.render(engine) : new FilmCube(style.recipe)).data;
         int k = 0;
         for (int z = 0; z < n; z++)
           for (int y = 0; y < n; y++)
@@ -47,18 +70,14 @@ final class FilmPreview {
         sampler.setFilterMode(BitmapShader.FILTER_MODE_LINEAR);
         if (shader == null) shader = new RuntimeShader(SOURCE);
         shader.setInputShader("atlas", sampler);
-        cached = style.id;
+
+        cached = id;
       }
-      shader.setFloatUniform(
-          "adjust", style.amount * .01f, style.tone * 1.52f / 255f, style.chroma * .006f);
-      texture.setRenderEffect(RenderEffect.createRuntimeShaderEffect(shader, "frame"));
-      last = style;
-      return true;
-    } catch (RuntimeException | LinkageError e) {
-      unavailable = true;
-      texture.setRenderEffect(null);
-      Log.w("NetGT", "Using JPEG-only color", e);
-      return false;
+      if (style == null) shader.setFloatUniform("adjust", 1f, 0f, 0f);
+      else
+        shader.setFloatUniform(
+            "adjust", style.amount * .01f, style.tone * 1.52f / 255f, style.chroma * .006f);
+      return RenderEffect.createRuntimeShaderEffect(shader, "frame");
     }
   }
 }

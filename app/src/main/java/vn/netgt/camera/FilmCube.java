@@ -14,12 +14,21 @@ final class FilmCube {
     }
   }
 
+  static FilmCube render(Engine engine) {
+    return new FilmCube(null, engine);
+  }
+
   FilmCube(double[] recipe) {
+    this(recipe, null);
+  }
+
+  private FilmCube(double[] recipe, Engine engine) {
     int index = 0;
     for (int b = 0; b < N; b++)
       for (int g = 0; g < N; g++)
         for (int r = 0; r < N; r++) {
-          node(data, recipe, index, r / (N - 1.), g / (N - 1.), b / (N - 1.));
+          if (engine != null) engine.node(data, index, r / (N - 1.), g / (N - 1.), b / (N - 1.));
+          else node(data, recipe, index, r / (N - 1.), g / (N - 1.), b / (N - 1.));
           index += 3;
         }
   }

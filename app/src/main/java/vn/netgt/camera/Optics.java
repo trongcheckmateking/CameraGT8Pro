@@ -25,6 +25,21 @@ final class Optics {
     return zoom < .91f ? Lens.ULTRA : zoom >= 2.9f ? Lens.TELE : Lens.MAIN;
   }
 
+  // Only used as a fallback for an RMX5200 if a physical ID is unavailable.
+  // Do not use a 35mm-equivalent crop as proof of a camera switch.
+  static Lens gtLens(float focal, float aperture) {
+    if (!Float.isFinite(focal) || !Float.isFinite(aperture)) return null;
+    if (Math.abs(focal - 2.31) < .16 && Math.abs(aperture - 2) < .12) return Lens.ULTRA;
+    if (Math.abs(focal - 5.0) < .35 && Math.abs(aperture - 1.8) < .15) return Lens.MAIN;
+    if (Math.abs(focal - 15.38) < .7 && Math.abs(aperture - 2.6) < .15) return Lens.TELE;
+    return null;
+  }
+
+  static boolean memoryFits(long pixels, boolean framed, long free) {
+    // Reserve space for row buffers, the decoder, the LUT and the camera UI.
+    return pixels > 0 && pixels <= 16500000 && free >= pixels * (framed ? 10L : 5L) + (24L << 20);
+  }
+
   static float equivalent(float focal, float w, float h) {
     double diagonal = Math.hypot(w, h);
     return focal > 0 && diagonal > 0 ? (float) (43.2666 * focal / diagonal) : 0;
@@ -44,6 +59,55 @@ final class Optics {
     return Math.min(1, Math.max(0, x));
   }
 
+  /**
+   * Optional landscape correction. Only sample weakly blue, bright pixels. AnTuTu tower series,
+   * 2025-10-21: median B-R was 18/19/20 in that narrow mask. This is a bounded reference for one
+   * lighting condition, not a white balance model.
+   */
+  static final class Sky {
+    final int[] histogram = new int[256];
+    int count;
+
+    static int span(int p) {
+      int r = p >> 16 & 255, g = p >> 8 & 255, b = p & 255, c = b - r;
+      if (g < r || b <= g || c < 6 || c >= 55) return 0;
+      int y = Tone.luma(p);
+      return y >= 180 && y <= 224 ? c : 0;
+    }
+
+    void sample(int p) {
+      int c = span(p);
+      if (c != 0) {
+        histogram[c]++;
+        count++;
+      }
+    }
+
+    int correction(Lens lens, float dark, int pixels) {
+      if (lens == Lens.FRONT || dark > .18f || count < 128 || 5L * count < pixels) return 0;
+      int center = Tone.percentile(histogram, count, 50);
+      if (center < 10 || center > 32) return 0;
+      int target = lens == Lens.ULTRA ? 18 : lens == Lens.TELE ? 20 : 19;
+      int delta = target - center;
+      return Math.abs(delta) < 4
+          ? 0
+          : Integer.signum(delta) * Math.min(3, (Math.abs(delta) + 2) / 3);
+    }
+
+    static int adjust(int p, int correction) {
+      int span = span(p);
+      if (span == 0) return p;
+      int y = Tone.luma(p);
+      int fade = Math.min(Math.min(y - 180, 224 - y), Math.min(span - 6, 55 - span));
+      int delta = Profile.round(correction * Math.min(7, fade), 7);
+      // Split across R and B, keeping the green channel and near-neutral edges fixed.
+      int r = p >> 16 & 255, b = p & 255;
+      int redShift = delta / 2, blueShift = delta - redShift;
+      if (b + blueShift > 254 || r - redShift < 1) return p;
+      return p - redShift * 65536 + blueShift;
+    }
+  }
+
   /** Filter immutable original rows. Callers keep one untouched row above and below a strip. */
   static final class Profile {
     final Lens lens;
@@ -52,6 +116,10 @@ final class Optics {
     final int smooth, colour, detail, threshold, limit;
 
     Profile(Lens lens, float dark, boolean portrait, boolean texture) {
+      this(lens, dark, portrait, texture, Engine.GT);
+    }
+
+    Profile(Lens lens, float dark, boolean portrait, boolean texture, Engine engine) {
       this.lens = lens;
       this.dark = dark;
       int yNoise, cNoise, boost, noise;
@@ -65,7 +133,7 @@ final class Optics {
         case TELE:
           yNoise = 40;
           cNoise = 69;
-          boost = 26;
+          boost = 18;
           noise = 24;
           break;
         case MAIN:
@@ -80,17 +148,31 @@ final class Optics {
           boost = 0;
           noise = 19;
       }
-      smooth = Math.round(dark * yNoise);
-      colour = Math.round(dark * cNoise);
+      smooth = Math.round(dark * yNoise * engine.lumaNoise);
+      colour = Math.round(dark * cNoise * engine.chromaNoise);
       detail =
           portrait || lens == Lens.FRONT
               ? 0
-              : Math.round(boost * (texture ? 1.35f : 1f) * (1 - dark));
+              : Math.round(
+                  boost
+                      * engine.texture
+                      * (texture ? (lens == Lens.TELE ? 1.15f : 1.30f) : 1f)
+                      * (1 - dark));
       threshold = Math.round(2 + dark * 6);
-      limit = texture ? 5 : 3;
+      limit = lens == Lens.TELE ? 2 : (texture ? 4 : 3);
       float sigma = 10 + noise * dark;
       for (int i = 0; i < weight.length; i++)
         weight[i] = (int) (256 * Math.exp(-.5 * i * i / (sigma * sigma)) + .5);
+    }
+
+    int veil(int strength, int median) {
+      // Bright sky occupies more of a telephoto scene. A raised black percentile
+      // alone is a poor haze cue in that case. Preserve the original sky rendition.
+      double start = lens == Lens.TELE ? 144 : lens == Lens.ULTRA ? 152 : 158;
+      return (int)
+          Math.round(
+              Math.min(veil(strength), lens == Lens.TELE ? 5 : 10)
+                  * clamp((201 - median) / (201 - start)));
     }
 
     int veil(int strength) {
@@ -139,6 +221,12 @@ final class Optics {
           continue;
         }
         int r = p >> 16 & 255, g = p >> 8 & 255, b = p & 255;
+        // Leave saturated lights and deep backgrounds alone in dark scenes.
+        if (dark > .5f
+            && (Math.max(r, Math.max(g, b)) - Math.min(r, Math.min(g, b)) > 112 || y < 10)) {
+          out[k] = p;
+          continue;
+        }
         int total = 256, rr = 0, gg = 0, bb = 0, lo = y, hi = y, sum = 0;
         for (int d = 0; d < 4; d++) {
           int n = src[i + (d == 0 ? -1 : d == 1 ? 1 : d == 2 ? -width : width)];
@@ -161,7 +249,10 @@ final class Optics {
         }
         int avg = clean ? 0 : round(54 * rr + 183 * gg + 19 * bb, 256 * total);
         // On night scenes, progressively back off smoothing around letters and lights.
-        int edgeGuard = Math.max(30, 100 - Math.max(0, hi - lo - 24) * 3);
+        int edgeGuard =
+            lens == Lens.ULTRA
+                ? Math.max(12, 100 - Math.max(0, hi - lo - 13) * 6)
+                : Math.max(30, 100 - Math.max(0, hi - lo - 24) * 3);
         int luma = clean ? 0 : bounded(round(smooth * avg * edgeGuard, 10000), 5);
         // Only increase contrast on moderate structure. A strong edge vetoes the whole kernel.
         int residual = round(4 * y - sum, 4);

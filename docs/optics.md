@@ -1,5 +1,7 @@
 # Nét GT Lab 0.3.0 trên realme GT 8 Pro
 
+Các hệ số và kết quả dưới đây ghi lại mốc 0.3.0. Xem [thay đổi ở 0.4.0](calibration.md).
+
 ## Mục tiêu và căn cứ
 
 Dự án hướng đến ảnh tự nhiên, bớt màn xám, giữ bóng tối và hạn chế quầng ở biên sáng. [realme Trung Quốc](https://www.realme.com/cn/realme-gt-8-pro) mô tả định hướng hình ảnh. [Onfix](https://onfix.cn/rom/1040703) liệt kê RMX5200_16.0.0.290 nhưng chưa đủ để khẳng định ROM xuất xưởng của từng máy, đối chiếu thuật toán hay xác định khác biệt với 17.0.2.300. Chưa có cặp JPEG cùng cảnh từ hai bản hoặc báo cáo Camera2 của máy đích. Mọi hệ số ở đây do dự án đặt để thử nghiệm.

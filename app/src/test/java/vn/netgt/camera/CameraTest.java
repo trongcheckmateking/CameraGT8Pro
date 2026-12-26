@@ -283,6 +283,13 @@ public class CameraTest {
     Bitmap panorama = BitmapFactory.decodeByteArray(pan, 0, pan.length);
     assertEquals(910, panorama.getWidth());
     assertEquals(panorama.getWidth() * 24, panorama.getHeight() * 65);
+    Clarity.Saved baseOnly = Clarity.save(a, jpeg, false, false, false, null, null, Engine.H);
+    byte[] engineBytes = results.get(baseOnly.file.uri).toByteArray();
+    assertFalse(java.util.Arrays.equals(engineBytes, jpeg));
+    assertTrue(
+        new android.media.ExifInterface(new ByteArrayInputStream(engineBytes))
+            .getAttribute("Software")
+            .contains("0.4.0 H"));
     MediaFiles report = MediaFiles.save(a, "json", out -> out.write("{}".getBytes()));
     assertEquals("{}", results.get(report.uri).toString());
     int n = results.size();
@@ -327,7 +334,9 @@ public class CameraTest {
     @Implementation
     public java.util.List<CaptureRequest.Key<?>> getAvailableCaptureRequestKeys() {
       return java.util.Arrays.asList(
-          CaptureRequest.CONTROL_ZOOM_RATIO, CaptureRequest.CONTROL_AE_EXPOSURE_COMPENSATION);
+          CaptureRequest.CONTROL_ZOOM_RATIO,
+          CaptureRequest.CONTROL_AE_EXPOSURE_COMPENSATION,
+          CaptureRequest.NOISE_REDUCTION_MODE);
     }
 
     @Implementation
@@ -562,8 +571,7 @@ public class CameraTest {
     profile();
     PaletteDialog palette = new PaletteDialog(a);
     palette.open();
-    palette.groups[3].performClick();
-    palette.codes[2].performClick();
+    palette.codes[17].performClick();
     assertEquals("V02", palette.draft().code);
     palette.sliders[0].setProgress(62);
     palette.sliders[1].setProgress(-23);
@@ -705,5 +713,102 @@ public class CameraTest {
     assertEquals(Optics.Lens.TELE, shot.lens);
     assertFalse(shot.physical);
     assertEquals(Optics.Light.DAY, shot.light);
+  }
+
+  @Test
+  public void renderingAndFilmAreIndependent() throws Exception {
+    profile();
+    a.commitLook(a.library.get(12, 80, 0, 0));
+    for (Engine engine : Engine.values()) {
+      a.engine = engine;
+      a.refresh();
+      assertTrue(a.renderLook(a.applied()));
+      assertEquals("H03", a.applied().code);
+      assertTrue(a.layout.engineButton.getText().toString().contains(engine.label));
+    }
+    a.engine = Engine.V;
+    PaletteDialog palette = new PaletteDialog(a);
+    palette.open();
+    palette.strip.settling = true;
+    palette.strip.measure(
+        View.MeasureSpec.makeMeasureSpec(600, View.MeasureSpec.EXACTLY),
+        View.MeasureSpec.makeMeasureSpec(220, View.MeasureSpec.EXACTLY));
+    palette.strip.layout(0, 0, 600, 220);
+    palette.strip.scrollTo(palette.strip.pitch * 17, 0);
+    palette.strip.finishScroll();
+    assertEquals("V02", palette.draft().code);
+    assertEquals(Engine.V, a.engine);
+    palette.sheet.dismiss();
+    assertEquals("H03", a.applied().code);
+    a.selectMode(MainActivity.VIDEO);
+    assertEquals(View.GONE, a.layout.engineButton.getVisibility());
+    a.selectMode(MainActivity.PHOTO);
+    assertEquals(Engine.V, a.engine);
+  }
+
+  @Test
+  public void rapidZoomAndCaptureReentry() throws Exception {
+    setupCamera();
+    for (float z : new float[] {.6f, 3f, 1f, 3f, .6f, 1f, 3f, Float.NaN}) {
+      a.setZoom(z);
+      assertTrue(Float.isFinite(a.zoom));
+    }
+    assertEquals(3f, a.zoom, .001f);
+    a.engine = Engine.H;
+    a.shoot();
+    assertTrue(a.busy);
+    Shot.Request r = a.request;
+    assertNotNull(r);
+    a.setZoom(.6f);
+    a.selectMode(MainActivity.XPAN);
+    assertEquals(MainActivity.PHOTO, a.mode);
+    assertSame(r, a.request);
+    assertEquals(Engine.H, r.engine);
+    assertEquals(3f, r.zoom, .001f);
+    a.closeDevice();
+    assertNull(a.request);
+    assertFalse(a.waiting);
+    assertFalse(a.busy);
+  }
+
+  @Test
+  public void missingSensorInfoIsSafe() {
+    profile();
+    a.cc = ShadowCameraCharacteristics.newCameraCharacteristics();
+    ShadowCameraCharacteristics c = org.robolectric.shadow.api.Shadow.extract(a.cc);
+    c.set(LENS_FACING, LENS_FACING_BACK);
+    assertEquals(90, a.sensorDegrees());
+    assertEquals(0, Shot.focal(a.cc, null), .01);
+    a.zoom = .6f;
+    Shot.Request r = new Shot.Request(a);
+    r.result.complete(null);
+    Shot fallback = r.resolve();
+    assertFalse(fallback.physical);
+    assertEquals(Optics.Lens.ULTRA, fallback.lens);
+  }
+
+  @Test
+  public void largeJpegStreamPreservesBytes() throws Exception {
+    byte[] bytes = new byte[5 * 65536 + 219];
+    new java.util.Random(5200).nextBytes(bytes);
+    java.nio.ByteBuffer direct = java.nio.ByteBuffer.allocateDirect(bytes.length + 3);
+    direct.position(3);
+    direct.put(bytes);
+    direct.flip();
+    direct.position(3);
+    ByteArrayOutputStream out = new ByteArrayOutputStream();
+    MainActivity.writeJpeg(direct.asReadOnlyBuffer(), out);
+    assertArrayEquals(bytes, out.toByteArray());
+  }
+
+  @Test
+  public void staleVideoOptionsDoNotRestartFailedStillSession() {
+    profile();
+    a.uhd = true;
+    a.fps60 = true;
+    a.configError();
+    assertFalse(a.ready);
+    assertTrue(a.message.getText().toString().contains("Chạm thử lại"));
+    assertEquals(MainActivity.PHOTO, a.mode);
   }
 }

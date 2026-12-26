@@ -43,10 +43,24 @@ final class Clarity {
       Look look,
       Shot shot)
       throws Exception {
+    return save(context, data, active, portrait, both, look, shot, Engine.GT);
+  }
+
+  static Saved save(
+      Context context,
+      byte[] data,
+      boolean active,
+      boolean portrait,
+      boolean both,
+      Look look,
+      Shot shot,
+      Engine engine)
+      throws Exception {
     boolean spatial = shot != null && shot.light != Optics.Light.OFF;
     boolean print = shot != null && (shot.xpan || shot.frame != 0);
     boolean colored = look != null && look.active();
-    if (!active && !colored && !spatial && !print) return original(context, data, "JPEG");
+    if (engine == Engine.GT && !active && !colored && !spatial && !print)
+      return original(context, data, "JPEG");
     Bitmap bmp = null;
     File temp = null;
     MediaFiles copy = null;
@@ -60,18 +74,27 @@ final class Clarity {
           || !Bitmap.Config.ARGB_8888.equals(opt.outConfig) && opt.outConfig != null
           || opt.outColorSpace != null && !opt.outColorSpace.isSrgb())
         return original(context, data, "Giữ gốc · kích thước / màu");
+      Runtime runtime = Runtime.getRuntime();
+      long headroom = runtime.maxMemory() - runtime.totalMemory() + runtime.freeMemory();
+      if (!Optics.memoryFits(pixels, print, headroom))
+        return original(context, data, "Giữ gốc · bộ nhớ thấp");
       opt.inJustDecodeBounds = false;
       ExifInterface src = new ExifInterface(new ByteArrayInputStream(data));
       if (shot != null) shot = shot.withExif(src);
       int strength = 0;
       Optics.Profile profile = null;
+      Optics.Sky sky = spatial && shot.texture && !portrait ? new Optics.Sky() : null;
+      int skyShift = 0;
       if (active || spatial) {
         opt.inSampleSize = 8;
         bmp = BitmapFactory.decodeByteArray(data, 0, data.length, opt);
         int[] hist = new int[256], row = new int[bmp.getWidth()];
         for (int y = 0; y < bmp.getHeight(); y++) {
           bmp.getPixels(row, 0, row.length, 0, y, row.length, 1);
-          for (int p : row) hist[Tone.luma(p)]++;
+          for (int p : row) {
+            hist[Tone.luma(p)]++;
+            if (sky != null) sky.sample(p);
+          }
         }
         int total = bmp.getWidth() * bmp.getHeight();
         if (active) strength = Tone.strength(hist, total, portrait);
@@ -83,14 +106,15 @@ final class Clarity {
                   shot.iso,
                   shot.exposure,
                   Tone.percentile(hist, total, 50));
-          profile = new Optics.Profile(shot.lens, dark, portrait, shot.texture);
-          strength = profile.veil(strength);
+          profile = new Optics.Profile(shot.lens, dark, portrait, shot.texture, engine);
+          strength = profile.veil(strength, Tone.percentile(hist, total, 50));
           spatial = !profile.bypass();
+          if (sky != null) skyShift = sky.correction(shot.lens, dark, total);
         }
         bmp.recycle();
         bmp = null;
       }
-      if (strength == 0 && !colored && !spatial && !print)
+      if (engine == Engine.GT && strength == 0 && !colored && !spatial && !print)
         return original(context, data, "Giữ gốc · không cần chỉnh");
       opt.inSampleSize = 1;
       opt.inMutable = true;
@@ -101,6 +125,7 @@ final class Clarity {
         bmp.setGainmap(null);
       }
       int w = bmp.getWidth(), h = bmp.getHeight();
+      FilmCube render = engine == Engine.GT ? null : FilmCube.render(engine);
       FilmCube cube = colored ? new FilmCube(look.recipe) : null;
       int[] block = new int[w * 64], map = Tone.offsets(strength);
       int[] strip = spatial ? new int[w * 66] : null, carry = spatial ? new int[w] : null;
@@ -115,7 +140,10 @@ final class Clarity {
           System.arraycopy(strip, count * w, carry, 0, w);
           profile.rows(strip, block, w, count);
         } else bmp.getPixels(block, 0, w, 0, y, w, count);
+        if (skyShift != 0)
+          for (int k = 0; k < w * count; k++) block[k] = Optics.Sky.adjust(block[k], skyShift);
         if (strength > 0) for (int k = 0; k < w * count; k++) block[k] = Tone.adjust(block[k], map);
+        if (render != null) render.apply(block, w * count, 100, 0, 0);
         if (colored) cube.apply(block, w * count, look.amount, look.tone, look.chroma);
         bmp.setPixels(block, 0, w, 0, y, w, count);
       }
@@ -159,15 +187,20 @@ final class Clarity {
                   + profile.lens
                   + (shot.physical ? "" : "~")
                   + " N"
-                  + Math.round(profile.dark * 100);
+                  + Math.round(profile.dark * 100)
+                  + " S"
+                  + skyShift;
       String suffix =
           (shot != null && shot.xpan ? "_XPAN" : "")
               + (shot != null && shot.frame > 0 ? "_FRAME" : "")
               + (colored ? "_" + look.code : "");
-      if (suffix.isEmpty()) suffix = profile != null ? "_GT" : "_TRONG";
+      if (suffix.isEmpty())
+        suffix = engine != Engine.GT ? "_" + engine.name() : profile != null ? "_GT" : "_TRONG";
       dst.setAttribute(
           TAG_SOFTWARE,
-          "NetGT Lab 0.3.0 D"
+          "NetGT Lab 0.4.0 "
+              + engine.name()
+              + " D"
               + strength
               + profileTag
               + (colored ? " " + look.metadata() : "")

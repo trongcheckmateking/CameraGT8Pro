@@ -46,9 +46,16 @@ final class Shot {
     int sensitivity = src.getAttributeInt(android.media.ExifInterface.TAG_ISO_SPEED_RATINGS, 0);
     long time =
         Math.round(1e9 * src.getAttributeDouble(android.media.ExifInterface.TAG_EXPOSURE_TIME, 0));
-    if (sensitivity <= 0 && time <= 0) return this;
+    Lens observed = null;
+    if (!physical && lens != Lens.FRONT && "RMX5200".equalsIgnoreCase(android.os.Build.MODEL)) {
+      observed =
+          Optics.gtLens(
+              (float) src.getAttributeDouble(android.media.ExifInterface.TAG_FOCAL_LENGTH, 0),
+              (float) src.getAttributeDouble(android.media.ExifInterface.TAG_F_NUMBER, 0));
+    }
+    if (observed == null && sensitivity <= 0 && time <= 0) return this;
     return new Shot(
-        lens,
+        observed == null ? lens : observed,
         light,
         night,
         texture,
@@ -89,6 +96,7 @@ final class Shot {
     final CompletableFuture<TotalCaptureResult> result = new CompletableFuture<>();
     final CameraCharacteristics main;
     final float zoom;
+    final Engine engine;
     final Map<String, CameraCharacteristics> modules;
     final Light light;
     final boolean night, texture, xpan;
@@ -96,6 +104,7 @@ final class Shot {
     final CaptureResult previous;
 
     Request(MainActivity a) {
+      engine = a.engine;
       main = a.cc;
       zoom = a.zoom;
       previous = a.lastStats;
@@ -116,7 +125,13 @@ final class Shot {
         Thread.currentThread().interrupt();
       } catch (Exception ignored) {
       }
-      if (r == null) r = previous;
+      if (r == null && previous != null) {
+        try {
+          Float z = previous.get(CaptureResult.CONTROL_ZOOM_RATIO);
+          if (z != null && Math.abs(z - zoom) < .03f) r = previous;
+        } catch (RuntimeException ignored) {
+        }
+      }
       try {
         return read(r);
       } catch (RuntimeException vendorError) {

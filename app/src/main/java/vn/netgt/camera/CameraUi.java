@@ -12,7 +12,7 @@ final class CameraUi {
   final MainActivity a;
   final int[] order = {NIGHT, VIDEO, PHOTO, PEOPLE, GR, XPAN, PRO};
   LinearLayout controls, bar, dock, rail;
-  TextView fire, paper;
+  TextView fire, paper, engineButton;
 
   void orientation(boolean pan) {
     a.setRequestedOrientation(
@@ -34,8 +34,7 @@ final class CameraUi {
     if (w <= 0 || h <= 0 || a.preview == null || a.cc == null) return;
     lastDegrees = degrees();
     int pw = a.preview.getWidth(), ph = a.preview.getHeight();
-    boolean side =
-        a.cc.get(android.hardware.camera2.CameraCharacteristics.SENSOR_ORIENTATION) % 180 == 90;
+    boolean side = a.sensorDegrees() % 180 == 90;
     float scale = Math.max((float) w / (side ? pw : ph), (float) h / (side ? ph : pw));
     Matrix m = new Matrix();
     m.setScale((side ? ph : pw) * scale / w, (side ? pw : ph) * scale / h, w * .5f, h * .5f);
@@ -146,6 +145,12 @@ final class CameraUi {
     a.reportButton = a.chip("Báo cáo", LIME, 0x99000000);
     a.reportButton.setOnClickListener(v -> a.report());
     a.stage.addView(a.reportButton, a.overlay(-2, 32, Gravity.TOP | Gravity.END, 12));
+    engineButton = a.chip("", INK, 0xc31e1e1d);
+    engineButton.setOnClickListener(v -> a.chooseEngine());
+    a.stage.addView(engineButton, a.overlay(-2, 40, Gravity.TOP | Gravity.END, 10));
+    a.quality.setSingleLine();
+    a.quality.setEllipsize(android.text.TextUtils.TruncateAt.END);
+    a.quality.setMaxWidth(a.dp(198));
     a.message = a.label(a.status, 15, INK);
     a.message.setBackground(a.bg(0xcf171a1c, 15));
     a.message.setPadding(a.dp(17), a.dp(12), a.dp(17), a.dp(12));
@@ -271,6 +276,10 @@ final class CameraUi {
         !pan && (expanded || a.recording || a.mode == PRO) ? View.VISIBLE : View.GONE);
     a.reportButton.setVisibility(!pan && expanded ? View.VISIBLE : View.GONE);
     boolean available = a.canColor();
+    engineButton.setVisibility(available && (pan || !expanded) ? View.VISIBLE : View.GONE);
+    engineButton.setText(a.engine.label + "   ⌄");
+    engineButton.setContentDescription("Chọn xử lý ảnh, hiện tại " + a.engine.label);
+    engineButton.setEnabled(!a.blocked());
     palette.setVisibility(available ? View.VISIBLE : View.GONE);
     Look look = a.applied();
     palette.setSelected(look != null);

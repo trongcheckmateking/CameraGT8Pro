@@ -1,0 +1,192 @@
+#screen #engine {
+  position: absolute;
+  z-index: 3;
+  right: 13px;
+  top: 14px;
+  min-width: 72px;
+  height: 34px;
+  padding: 0 12px;
+  gap: 7px;
+  font:
+    600 12px Be,
+    Arial,
+    sans-serif;
+  letter-spacing: -0.18px;
+  color: white;
+  background: #141413c9;
+  backdrop-filter: blur(14px);
+  border-radius: 24px;
+  border: 1px solid #ffffff3b;
+}
+#engine:before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-radius: 100%;
+  background: var(--gold);
+}
+#engine:after {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border: solid #eee;
+  border-width: 0 1.4px 1.4px 0;
+  transform: translateY(-2px) rotate(45deg);
+}
+#screen[data-mode="gr"] #engine {
+  right: 61px;
+}
+.pan #screen #engine {
+  right: 60px;
+  top: 15px;
+}
+#screen.clean #engine,
+.editing #engine {
+  display: none;
+}
+#content button[data-engine] {
+  height: 64px;
+  text-align: left;
+  font-size: 15px;
+}
+#content [data-engine][aria-pressed="true"] {
+  color: var(--gold);
+}
+#content [data-engine] small {
+  font-size: 12px;
+  display: block;
+  color: #a7a7a7;
+  margin-top: 4px;
+}
+#filmStrip {
+  position: relative;
+  isolation: isolate;
+  --card: 99px;
+  --thumb: 88px;
+  margin-bottom: 14px;
+}
+#swatches {
+  display: flex;
+  position: relative;
+  padding: 6px calc(50% - var(--card) / 2);
+  margin: 0;
+  gap: 6px;
+  min-width: 0;
+  scroll-snap-type: x mandatory;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+  mask-image: linear-gradient(90deg, transparent, #000 10%, #000 90%, transparent);
+  cursor: grab;
+  user-select: none;
+}
+#swatches.dragging {
+  cursor: grabbing;
+  scroll-snap-type: none;
+}
+#swatches::-webkit-scrollbar {
+  display: none;
+}
+#swatches button {
+  flex: 0 0 var(--card);
+  height: var(--thumb);
+  display: block;
+  position: relative;
+  cursor: inherit;
+  scroll-snap-align: center;
+  border-radius: 13px;
+  overflow: hidden;
+  isolation: isolate;
+  opacity: 0.79;
+  transform: scale(0.93);
+  transition:
+    opacity 0.15s,
+    transform 0.18s;
+}
+#swatches button img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  max-height: none;
+  object-fit: cover;
+  object-position: center 39%;
+  pointer-events: none;
+}
+#swatches button span {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  right: 0;
+  padding: 21px 0 8px;
+  font:
+    600 11px Be,
+    Arial,
+    sans-serif;
+  letter-spacing: 1px;
+  color: white;
+  text-align: center;
+  text-shadow: 0 1px 2px #0007;
+  background: linear-gradient(transparent, #070706c9);
+}
+#swatches button[aria-pressed="true"] {
+  opacity: 1;
+  transform: none;
+  box-shadow:
+    0 0 0 2px #fff,
+    0 0 0 4px #181915;
+}
+#swatches button[aria-pressed="true"] span {
+  color: #ffd276;
+}
+#filmStrip > button {
+  display: flex;
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  z-index: 3;
+  height: 33px;
+  width: 33px;
+  border-radius: 50%;
+  background: #fff;
+  color: #1d1c1c;
+  font:
+    25px/1 Arial,
+    sans-serif;
+  box-shadow: 0 2px 10px #0002;
+  padding: 0 0 3px;
+}
+#previousLook {
+  left: 1px;
+}
+#nextLook {
+  right: 1px;
+}
+#editor #code {
+  font-size: 11px;
+}
+#engine:active {
+  opacity: 0.6;
+}
+@media (max-width: 1000px) {
+  #filmStrip {
+    --card: 92px;
+    --thumb: 85px;
+    margin-bottom: 12px;
+  }
+  .samples #filmStrip {
+    display: none;
+  }
+}
+@media (max-width: 360px) {
+  #filmStrip {
+    --card: 84px;
+    --thumb: 74px;
+  }
+}
+@media (min-width: 1001px) and (max-height: 810px) {
+  #filmStrip {
+    --thumb: 74px;
+    margin-bottom: 10px;
+  }
+}

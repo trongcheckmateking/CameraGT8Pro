@@ -12,7 +12,9 @@ public final class ColorParity {
     for (int i = 0; i < count; i++) {
       double[] recipe = new double[9];
       for (int j = 0; j < 9; j++) recipe[j] = in.readDouble();
-      FilmCube cube = new FilmCube(recipe);
+      int firstEngine = count - Engine.values().length;
+      FilmCube cube =
+          i < firstEngine ? new FilmCube(recipe) : FilmCube.render(Engine.at(i - firstEngine));
       for (char ch : cube.data) {
         if (in.readUnsignedShort() != ch) throw new AssertionError("Node mismatch on look " + i);
       }
@@ -29,7 +31,7 @@ public final class ColorParity {
     if (max > 1 || in.read() != -1) throw new AssertionError("Unexpected output " + max);
     System.out.println(
         count
-            + " styles, "
+            + " looks and engines, "
             + (count * 33 * 33 * 33)
             + " matching RGB nodes, "
             + compared

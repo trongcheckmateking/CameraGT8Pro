@@ -64,7 +64,7 @@ https://images.unsplash.com/photo-1542051841857-5f90071e7989
        <canvas id="scene"></canvas><canvas id="plain" hidden></canvas>
        <div class="guides" hidden></div><i id="reticle"></i>
       </div>
-      <div id="shade"></div><div id="lights"></div>
+      <button id="engine" title="Chọn cách xử lý ảnh" aria-label="Chọn cách xử lý ảnh" aria-haspopup="dialog">GT</button><div id="shade"></div><div id="lights"></div>
       <div id="hint" role="status" hidden></div>
       <div id="overlay"><button id="lookTag" hidden></button><button id="full" hidden aria-label="Ngắm toàn màn hình"><svg><use href="#i-full"/></svg></button></div>
       <div id="recording" hidden></div>
@@ -94,8 +94,9 @@ https://images.unsplash.com/photo-1542051841857-5f90071e7989
     <button id="close-editor" aria-label="Đóng"><svg><use href="#i-close"/></svg></button>
   </div>
   <div class="edit-scroll">
-   <div id="banks" role="group" aria-label="Nhóm màu"></div>
-   <div id="swatches" role="group" aria-label="Chọn màu"></div>
+   <div id="filmStrip"><div id="swatches" role="group" aria-label="Vuốt ngang để chọn màu"></div>
+    <button id="previousLook" aria-label="Màu trước">‹</button><button id="nextLook" aria-label="Màu tiếp">›</button>
+   </div>
    <div id="tune">
     <div class="caption"><b id="lookname"></b><span id="code">Gốc</span></div>
     <label for="amount" class="caption">Cường độ<output id="pct">100%</output></label>

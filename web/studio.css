@@ -7,10 +7,6 @@
 #closePan {
   display: none;
 }
-#banks {
-  overflow-x: auto;
-  scrollbar-width: thin;
-}
 .toneControls {
   display: grid;
   grid-template-columns: 28% 1fr;
@@ -263,9 +259,6 @@
   #samples {
     margin-bottom: 0;
   }
-  #swatches img {
-    aspect-ratio: 1;
-  }
   .actions {
     margin-top: 14px;
   }
@@ -281,9 +274,6 @@
     height: 63px;
   }
   .toneControls,
-  #swatches {
-    margin: 10px 0;
-  }
   #samples,
   #borderBox {
     padding-top: 10px;
@@ -334,9 +324,6 @@
   #papers button {
     font-size: 11px;
     padding: 0 4px;
-  }
-  #banks button {
-    font-size: 11px;
   }
   .toneControls {
     gap: 12px;

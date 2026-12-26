@@ -35,12 +35,21 @@ const code =
   "\n" +
   read("web/studio.js") +
   "\n" +
+  read("web/strip.js") +
+  "\n" +
   read("web/main.js");
 const html = read("web/template.html")
   .replace("%%FONT%%", () => font)
   .replace(
     "%%CSS%%",
-    () => read("web/base.css") + "\n" + read("web/camera.css") + "\n" + read("web/studio.css"),
+    () =>
+      read("web/base.css") +
+      "\n" +
+      read("web/camera.css") +
+      "\n" +
+      read("web/studio.css") +
+      "\n" +
+      read("web/strip.css"),
   )
   .replace("%%IMAGES%%", () => JSON.stringify(pics))
   .replace("%%JS%%", () => code);

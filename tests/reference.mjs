@@ -5,9 +5,10 @@ const { buildLut, colorPixels } = new Function(
   readFileSync("web/grade.js", "utf8") + ";return {buildLut,colorPixels}",
 )(styles);
 let count = Buffer.alloc(4);
-count.writeInt32BE(styles.length);
+const cases = [...styles, ...Array.from({ length: 5 }, () => [null, null, ...new Array(9).fill(0)])];
+count.writeInt32BE(cases.length);
 process.stdout.write(count);
-for (const [i, style] of styles.entries()) {
+for (const [i, style] of cases.entries()) {
   const cube = buildLut(i);
   const buf = Buffer.alloc(9 * 8 + cube.length * 2 + 4096 * 8);
   let j = 0;

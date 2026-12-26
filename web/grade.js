@@ -32,7 +32,10 @@ function buildLut(id) {
   for (let z = 0; z < N; z++)
     for (let y = 0; y < N; y++)
       for (let x = 0; x < N; x++) {
-        const v = node(styles[id], x / step, y / step, z / step);
+        const v =
+          id >= styles.length
+            ? engineNode(id - styles.length, x / step, y / step, z / step)
+            : node(styles[id], x / step, y / step, z / step);
         for (let c = 0; c < 3; c++) cube[k++] = Math.round(v[c] * 65535);
       }
   return cube;
@@ -46,8 +49,7 @@ for (let i = 0; i < 256; i++) {
 function lutch(l, k, a, b, c) {
   const j = k + plane;
   return (
-    (((l[k] * (1 - a) + l[k + 3] * a) * (1 - b) + (l[k + row] * (1 - a) + l[k + row + 3] * a) * b) *
-      (1 - c) +
+    (((l[k] * (1 - a) + l[k + 3] * a) * (1 - b) + (l[k + row] * (1 - a) + l[k + row + 3] * a) * b) * (1 - c) +
       ((l[j] * (1 - a) + l[j + 3] * a) * (1 - b) + (l[j + row] * (1 - a) + l[j + row + 3] * a) * b) * c) /
     257
   );
@@ -74,4 +76,46 @@ function colorPixels(data, out, l, amount, tone, sat) {
     out[i + 2] = b + t + (b - y) * sat * 0.006;
     out[i + 3] = data[i + 3];
   }
+}
+
+// Base rendering. Changing color strength never attenuates the selected engine.
+function engineNode(id, r, g, b) {
+  const y = 0.2126 * r + 0.7152 * g + 0.0722 * b,
+    mid = 4 * y * (1 - y);
+  const range = Math.max(r, g, b) - Math.min(r, g, b),
+    skin = clamp((r - g) * 8) * clamp((g - b) * 10) * mid;
+  let light = y,
+    sat = 1,
+    warm = 0;
+  switch (id) {
+    case 1:
+      light += mid * (0.18 * (y - 0.49) - 0.009);
+      warm = mid * range * (y - 0.45) * 0.095;
+      sat += 0.074 * (1 - range);
+      break;
+    case 2:
+      light += mid * (0.022 + 0.013 * skin - 0.067 * clamp((y - 0.55) / 0.45));
+      sat -= 0.036 + 0.052 * skin;
+      warm = mid * skin * 0.012;
+      break;
+    case 3:
+      light += mid * (0.095 * (y - 0.45) + 0.004);
+      sat += 0.115 * (1 - range) * (1 - skin);
+      break;
+    case 4:
+      light += mid * (0.177 * (y - 0.55) - 0.017 * clamp((y - 0.74) / 0.26));
+      sat += 0.07 * clamp((g - r) * 4) + 0.08 * clamp((b - r) * 3) - 0.045 * skin;
+      warm = mid * range * (y - 0.39) * 0.13;
+      break;
+  }
+  light = clamp(light);
+  const red = (r - y) * sat + warm,
+    green = (g - y) * sat,
+    blue = (b - y) * sat - warm;
+  const gain = Math.min(
+    1,
+    (1 - light) / Math.max(0.00001, red, green, blue),
+    light / Math.max(0.00001, -red, -green, -blue),
+  );
+  return [red, green, blue].map((v) => clamp(light + v * gain));
 }

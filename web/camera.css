@@ -500,63 +500,6 @@
   background: #333;
   border-radius: 15px;
 }
-#banks {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  padding: 4px;
-  background: #eef0f2;
-  border-radius: 12px;
-}
-#banks button {
-  font-size: 12px;
-  letter-spacing: -0.24px;
-  flex: auto;
-  color: #53575e;
-  height: 34px;
-  border-radius: 9px;
-  white-space: nowrap;
-  padding: 0 4px;
-}
-#banks button[aria-pressed="true"] {
-  background: white;
-  color: #15181b;
-  font-weight: 600;
-  box-shadow: 0 1px 5px #191b231c;
-}
-#swatches {
-  display: grid;
-  grid-template-columns: repeat(6, 1fr);
-  gap: 7px;
-  margin: 16px 0;
-}
-#swatches button {
-  display: grid;
-  gap: 6px;
-  font-size: 11px;
-  color: #656974;
-  position: relative;
-  text-align: center;
-  font-variant-numeric: tabular-nums;
-}
-#swatches img {
-  width: 100%;
-  aspect-ratio: 0.84;
-  object-fit: cover;
-  border-radius: 8px;
-  background: #eee;
-}
-#swatches [aria-pressed="true"] img {
-  outline: 2px solid #191b1c;
-  outline-offset: 2px;
-}
-#swatches [aria-pressed="true"] {
-  color: #111;
-  font-weight: 700;
-}
-#swatches button:hover img {
-  transform: translateY(-1px);
-}
 #tune .caption {
   margin-bottom: 5px;
 }
@@ -661,12 +604,6 @@
     --width: 393px;
     --gap: 13px;
   }
-  #swatches {
-    margin: 12px 0;
-  }
-  #swatches img {
-    aspect-ratio: 0.96;
-  }
   #samples {
     margin: 12px 0;
     padding-top: 11px;
@@ -715,13 +652,6 @@
   .actions #copy {
     height: 41px;
   }
-  #swatches {
-    margin: 13px 0;
-    gap: 6px;
-  }
-  #swatches img {
-    max-height: 62px;
-  }
   #tune .caption:first-child {
     margin-bottom: 6px;
   }
@@ -740,7 +670,7 @@
   body.samples .canvas {
     height: calc(100dvh - min(36dvh, 252px));
   }
-  body.samples :is(#banks, #swatches, #tune, .actions) {
+  body.samples :is(#tune, .actions) {
     display: none;
   }
   body.samples #samples {
@@ -782,9 +712,6 @@
   }
   #mobileSamples svg {
     display: none;
-  }
-  #banks button {
-    font-size: 11px;
   }
   body.editing #editor {
     --p: 14px;

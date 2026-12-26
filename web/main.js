@@ -137,7 +137,7 @@ function fit() {
 function editor(on, sample = false) {
   if (!compact.matches && !document.body.classList.contains("solo")) {
     if (on) {
-      if (!sample) $("banks").scrollIntoView({ block: "nearest" });
+      if (!sample) $("filmStrip").scrollIntoView({ block: "nearest" });
       animate(sample ? $("samples") : $("swatches"), [{ opacity: 0.28 }, { opacity: 1 }], 260);
     }
     return;
@@ -149,6 +149,7 @@ function editor(on, sample = false) {
   $("screen").inert = ed();
   $("open-editor").setAttribute("aria-expanded", String(ed()));
   q(".edit-scroll").scrollTop = 0;
+  if (on) requestAnimationFrame(() => alignCard());
   fit();
   requestAnimationFrame(fit);
 }
@@ -201,6 +202,7 @@ function scratch(image, max) {
   return ctx.getImageData(0, 0, c.width, c.height);
 }
 function draw(c, from, id, amt, tone, chroma) {
+  if (c !== $("plain")) from = basePixels(from);
   if (c.width !== from.width) c.width = from.width;
   if (c.height !== from.height) c.height = from.height;
   const ctx = c.getContext("2d");
@@ -226,35 +228,50 @@ function tile(i) {
   return tiles.get(i);
 }
 function swatches() {
-  all("#banks button").forEach((b, i) => active(b, i === s.bank));
   const wrap = $("swatches");
-  wrap.replaceChildren();
   if (!source) return;
-  for (let i = -1; i < 5; i++) {
-    const id = i === -1 ? -1 : s.bank * 5 + i,
-      b = button(wrap, id < 0 ? "Ảnh gốc" : styles[id][0] + " · " + styles[id][1], () => pick(id), {
-        "data-look": id,
-      });
+  if (wrap.childElementCount === order.length && wrap.dataset.generation === sourceNo + "/" + engine) {
+    alignCard();
+    return;
+  }
+  wrap.dataset.generation = sourceNo + "/" + engine;
+  wrap.replaceChildren();
+  for (const id of order) {
+    const b = button(
+      wrap,
+      id < 0 ? "Không phủ màu" : groups[Math.floor(id / 5)] + " · " + styles[id][1],
+      () => pick(id),
+      { "data-look": id },
+    );
     const img = new Image();
     img.src = tile(id);
     img.alt = "";
-    b.textContent = id < 0 ? "Gốc" : styles[id][0];
+    img.draggable = false;
+    const name = document.createElement("span");
+    name.textContent = id < 0 ? "Gốc" : styles[id][0];
+    b.replaceChildren(name);
     b.prepend(img);
     active(b, id === s.id);
   }
+  alignCard();
 }
 function pick(id) {
   s.id = id;
+  s.bank = id < 0 ? 0 : Math.floor(id / 5);
   if (id < 0) {
     s.tone = 0;
     s.chroma = 0;
   }
   if (s.amount === 0) s.amount = 100;
   sync();
+  alignCard(true);
   paint();
 }
 function sync() {
   studioSync();
+  $("engine").textContent = engines[engine][0];
+  $("engine").setAttribute("aria-label", "Xử lý ảnh · " + engines[engine][0]);
+  show($("engine"), mode !== "video" && mode !== "high");
   $("lookname").textContent = name();
   $("code").textContent = s.id < 0 ? "Gốc" : groups[Math.floor(s.id / 5)] + " · " + key();
   all("#swatches button").forEach((b) => active(b, Number(b.dataset.look) === s.id));
@@ -273,16 +290,12 @@ function sync() {
   $("looks").classList.toggle("active", !!on);
   if (mode === "gr") $("flip").innerHTML = '<span class="grlook">' + (s.id === 5 ? "Std" : key()) + "</span>";
 }
-groups.forEach((name, i) =>
-  button($("banks"), name, () => {
-    s.bank = i;
-    swatches();
-    pick(i * 5);
-  }),
-);
 for (let id of ["amount", "tone", "chroma"]) {
   $(id).oninput = (e) => {
-    if (s.id < 0 && id !== "amount") s.id = s.bank * 5;
+    if (s.id < 0 && id !== "amount") {
+      s.id = s.bank * 5;
+      alignCard(true);
+    }
     s[id] = Number(e.target.value);
     sync();
     paint(true);
@@ -309,6 +322,8 @@ window.addEventListener("blur", () => original(false));
 listen("copy", async () => {
   const code =
     "Nét GT · realme GT 8 Pro · " +
+    engines[engine][0] +
+    " · " +
     modeName() +
     " · " +
     (s.id < 0 ? "Gốc" : groups[s.bank] + " " + key() + " " + name()) +
@@ -771,6 +786,8 @@ function capture(sec) {
     desc =
       modeName() +
       " · " +
+      engines[engine][0] +
+      " · " +
       name() +
       " · " +
       (mode === "gr" ? zoom + " mm" : zoom + "×") +
@@ -1020,8 +1037,14 @@ window.addEventListener("keydown", (e) => {
   }
 });
 setupStudio();
+setupStrip();
 reset();
 const query = new URLSearchParams(location.search);
 if (query.get("mode") === "xpan") change("xpan");
 if (query.get("mode") === "gr") change("gr");
+const selectedEngine = Number(query.get("engine"));
+if (Number.isInteger(selectedEngine) && selectedEngine > 0 && selectedEngine < engines.length)
+  chooseEngine(selectedEngine);
+const selectedLook = styles.findIndex((r) => r[0] === query.get("look"));
+if (selectedLook >= 0) pick(selectedLook);
 document.fonts.ready.then(fit);

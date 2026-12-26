@@ -13,6 +13,7 @@ def open_view(browser, url, width, height, mobile, errors):
     page = browser.new_page(viewport={"width": width, "height": height},
                             has_touch=mobile, is_mobile=mobile)
     page.on("pageerror", lambda exc: errors.append(str(exc)))
+    page.set_default_timeout(8000)
     page.goto(url)
     page.evaluate("document.fonts.ready")
     page.locator("#swatches img").first.wait_for(state="attached")
@@ -27,14 +28,27 @@ def check(browser, url):
     page.set_input_files("#file", ROOT / "web/static/coast.jpg")
     page.locator("#upload.mine").wait_for()
     values = set()
-    for family in range(5):
-        page.locator("#banks button").nth(family).click()
-        for index in range(family * 5, family * 5 + 5):
-            page.click(f'#swatches [data-look="{index}"]')
-            values.add(page.evaluate("""() => {
-                const rgb = $('scene').getContext('2d').getImageData(300,240,40,40).data;
-                return rgb.reduce((acc,x,i) => acc+x*(i+1),0)
-            }"""))
+    def signature():
+        return page.evaluate("""() => {
+           const rgb = $('scene').getContext('2d').getImageData(300,240,40,40).data;
+           return rgb.reduce((acc,x,i) => acc+x*(i+1),0)
+        }""")
+    assert page.locator("#banks").count()==0
+    # Follow the carousel through each entry, including the wrap at the end.
+    for i in range(25):
+        page.click("#nextLook")
+        assert page.evaluate("s.id")==i
+        values.add(signature())
+    assert page.evaluate("s.id===24")
+    rendered=set()
+    for i in range(5):
+        page.click("#engine")
+        page.click(f'[data-engine="{i}"]')
+        assert page.evaluate("engine===%d && s.id===24"%i)
+        rendered.add(signature())
+    assert len(rendered)==5
+    page.click("#engine")
+    page.click('[data-engine="0"]')
     assert len(values) == 25
     page.fill("#amount", "75")
     page.click("#copy")
@@ -66,7 +80,18 @@ def check(browser, url):
     page.click("#shutter")
     page.wait_for_function("$('thumb').complete && $('thumb').naturalWidth>0")
     assert page.evaluate("$('thumb').naturalWidth*24===$('thumb').naturalHeight*65")
-    page.click('#banks button:nth-child(4)')
+    for _ in range(5):
+        page.click('#nextLook')
+    assert page.evaluate('s.id===15')
+    page.wait_for_timeout(510)
+    rect=page.locator("#swatches").bounding_box()
+    x,y=rect["x"]+rect["width"]/2,rect["y"]+rect["height"]/2
+    page.mouse.move(x,y)
+    page.mouse.down()
+    page.mouse.move(x-104,y,steps=10)
+    page.mouse.up()
+    page.locator('[data-look="16"][aria-pressed="true"]').wait_for(timeout=3000)
+    page.click('#previousLook')
     page.click('#papers button:nth-child(2)')
     assert page.inner_text('#signature').startswith("ZEISS")
     page.click("#colorPad", position={"x": 20, "y": 20})
@@ -84,11 +109,11 @@ def check(browser, url):
         m=open_view(browser,url+"?mode=xpan",width,height,True,errors)
         assert m.evaluate("document.body.scrollHeight<=innerHeight && $('view').getBoundingClientRect().width>innerWidth*.65")
         m.tap("#stock")
-        m.tap("#banks button:nth-child(5)")
+        m.tap("#nextLook")
         m.tap("#close-editor")
         m.tap("#panFrame")
         m.tap("#shutter")
-        assert m.evaluate("mode==='xpan' && s.id===20 && saved && paper===1")
+        assert m.evaluate("mode==='xpan' && s.id===11 && saved && paper===1")
         m.tap("#closePan")
         assert m.evaluate("mode==='photo'")
         print("Landscape OK",width,height)
@@ -99,8 +124,28 @@ def check(browser, url):
         m.tap('[data-n="2"]')
         m.tap("#close-editor")
         m.tap("#open-editor")
-        m.tap("#banks button:nth-child(2)")
-        m.tap('[data-look="6"]')
+        if width==390:
+            # Send a genuine touch drag through Chromium's input system.
+            m.wait_for_timeout(220)
+            session=m.context.new_cdp_session(m)
+            box=m.locator("#swatches").bounding_box()
+            cx=box["x"]+box["width"]/2
+            cy=box["y"]+box["height"]/2
+            for step in range(11):
+                session.send("Input.dispatchTouchEvent",{"type":"touchMove" if step else "touchStart","touchPoints":[{"x":cx-step*11,"y":cy}]})
+                m.wait_for_timeout(30)
+            m.wait_for_timeout(130)
+            session.send("Input.dispatchTouchEvent",{"type":"touchEnd","touchPoints":[]})
+            m.locator('[data-look="0"][aria-pressed="true"]').wait_for(timeout=4000)
+            session.detach()
+            m.tap('#reset')
+        for _ in range(7):
+            m.tap("#nextLook")
+        m.wait_for_timeout(500)
+        assert abs(m.evaluate("""() => {
+            const el=$('swatches'), card=el.querySelector('[aria-pressed=true]');
+            return card.offsetLeft+card.clientWidth/2-el.scrollLeft-el.clientWidth/2;
+        }""")) < 2
         assert m.evaluate("s.id===6 && sc===2 && document.body.scrollWidth<=innerWidth")
         m.tap("#close-editor")
         m.tap("#shutter")

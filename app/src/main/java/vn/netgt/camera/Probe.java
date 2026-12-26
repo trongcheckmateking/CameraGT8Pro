@@ -205,7 +205,7 @@ final class Probe {
   static String read(CameraManager cm, String preview, String note) throws Exception {
     JSONObject root =
         new JSONObject()
-            .put("app", "Nét GT Lab 0.3.0")
+            .put("app", "Nét GT Lab 0.4.0")
             .put("model", Build.MODEL)
             .put("brand", Build.BRAND)
             .put("displayBuild", Build.DISPLAY)

@@ -59,7 +59,10 @@ function setupStudio() {
   const pad = $("colorPad");
   function choose(e) {
     const rect = pad.getBoundingClientRect();
-    if (s.id < 0) s.id = s.bank * 5;
+    if (s.id < 0) {
+      s.id = s.bank * 5;
+      alignCard(true);
+    }
     s.chroma = clamp(Math.round(((e.clientX - rect.left) / rect.width) * 200) - 100, -100, 100);
     s.tone = clamp(100 - Math.round(((e.clientY - rect.top) / rect.height) * 200), -100, 100);
     sync();
