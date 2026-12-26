@@ -8,15 +8,17 @@ import java.util.function.IntConsumer;
 final class CardStrip extends HorizontalScrollView {
   final LinearLayout row;
   final int pitch, count;
+  final boolean compact;
   final IntConsumer selected;
   boolean touching, settling;
   int current;
 
-  CardStrip(MainActivity a, int count, IntConsumer selected) {
+  CardStrip(MainActivity a, int count, boolean compact, IntConsumer selected) {
     super(a);
     this.count = count;
     this.selected = selected;
-    pitch = a.dp(100);
+    this.compact = compact;
+    pitch = a.dp(compact ? 72 : 100);
     row = a.line(false);
     setHorizontalScrollBarEnabled(false);
     setOverScrollMode(OVER_SCROLL_NEVER);
@@ -25,7 +27,7 @@ final class CardStrip extends HorizontalScrollView {
 
   void add(TextView label) {
     MainActivity a = (MainActivity) getContext();
-    LinearLayout.LayoutParams lp = a.lp(92, 96, 0);
+    LinearLayout.LayoutParams lp = compact ? a.lp(66, 72, 0) : a.lp(92, 96, 0);
     lp.leftMargin = (pitch - lp.width) / 2;
     lp.rightMargin = pitch - lp.width - lp.leftMargin;
     row.addView(label, lp);

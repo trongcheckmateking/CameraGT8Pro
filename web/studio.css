@@ -30,9 +30,9 @@
   touch-action: none;
   cursor: crosshair;
   background:
-    repeating-linear-gradient(to right, transparent 0 calc(12.5% - 1px), #ffffff39 calc(12.5% - 1px) 12.5%),
-    repeating-linear-gradient(transparent 0 calc(12.5% - 1px), #ffffff39 calc(12.5% - 1px) 12.5%),
-    linear-gradient(#fffbea80, #0008), linear-gradient(90deg, #414246, #c1672b);
+    radial-gradient(circle, #ffffff70 1px, transparent 1.2px) 50% 50% / 9px 9px,
+    linear-gradient(#fffbea80, #0008),
+    linear-gradient(90deg, #414246, #c1672b);
 }
 #colorPad i {
   position: absolute;

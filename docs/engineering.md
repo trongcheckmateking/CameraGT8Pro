@@ -2,6 +2,13 @@
 
 Xem [hiệu chỉnh từ ảnh review và kiểm thử 0.4.0](calibration.md).
 
+## Màn hình Ảnh từ 0.5.0
+
+- Thanh công cụ của màn hình dọc chứa nút **Xử lý**. XPan dùng lại chính nút đó khi màn hình chuyển ngang. Chỉ hiện xử lý và bảng màu khi `canColor()` cho phép.
+- `QuickPalette` phủ dải thẻ lên phần dưới khung ngắm. Thanh cường độ chiếm đúng chiều cao của thanh chế độ. Mở khay không thay đổi kích thước TextureView và không yêu cầu phiên Camera2 mới. Khi kéo thanh, app cập nhật bản xem trước và lưu thông số khi thả tay.
+- Hai bộ chọn trên Android dùng chung `FilmCards`. Vị trí thẻ và ID màu lưu trong thiết lập là hai giá trị riêng. Đặt năm thẻ cuối trước Gốc để có thể vuốt trái hoặc phải ngay từ đầu. Bản web di chuyển cùng một dải thẻ vào khung ngắm khi mở Màu.
+- Kiểm tra trên máy bằng cách chọn **vivo ZEISS**, **H02**, cường độ 65%. Đổi xử lý sang **GT** và xác nhận còn **H02** ở 65%. Mở **Chỉnh**, kéo lưới, chạm đúp và xác nhận độ sáng, độ đậm trở về 0. Chụp thử khi dải màu mở, đóng rồi mở lại ứng dụng. So sánh với ảnh chụp qua **GT + Gốc**.
+
 ## Mốc ảnh tự nhiên
 
 [Trang realme Trung Quốc](https://www.realme.com/cn/realme-gt-8-pro) mô tả hướng giảm tạo chi tiết bằng AI, giảm bệt và giảm tăng nét. [Thông số GT 8 Pro](https://www.realme.com/cn/realme-gt-8-pro/specs) là mô tả phần cứng và app gốc. [Onfix](https://onfix.cn/rom/1040703) liệt kê RMX5200_16.0.0.290, Android 16. Trang này yêu cầu mua để xem liên kết tải. Chưa xác nhận đó là firmware xuất xưởng của từng máy. Không dùng tệp từ ROM trong dự án.

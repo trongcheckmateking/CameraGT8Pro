@@ -20,6 +20,21 @@ def open_view(browser, url, width, height, mobile, errors):
     return page
 
 
+def swipe_left(page, selector, distance):
+    session = page.context.new_cdp_session(page)
+    box = page.locator(selector).bounding_box()
+    cx, cy = box["x"] + box["width"] * 0.57, box["y"] + box["height"] * 0.4
+    for step in range(11):
+        session.send("Input.dispatchTouchEvent", {
+            "type": "touchMove" if step else "touchStart",
+            "touchPoints": [{"x": cx - step * distance / 10, "y": cy}],
+        })
+        page.wait_for_timeout(30)
+    page.wait_for_timeout(130)
+    session.send("Input.dispatchTouchEvent", {"type": "touchEnd", "touchPoints": []})
+    session.detach()
+
+
 def check(browser, url):
     errors = []
     page = open_view(browser, url, 1280, 840, False, errors)
@@ -54,6 +69,21 @@ def check(browser, url):
     page.click("#copy")
     assert "L05" in page.evaluate("navigator.clipboard.readText()")
     page.click("#reset")
+    page.click("#looks")
+    page.click("#collections button:nth-child(3)")
+    assert page.evaluate("mode==='photo' && engine===0 && s.id===10 && quickOpen()")
+    page.fill("#quickAmount", "71")
+    page.click("#engine")
+    page.click('[data-engine="3"]')
+    assert page.evaluate("s.amount===71 && s.id===10 && quickOpen()")
+    page.click("#shutter")
+    assert page.evaluate("saved.desc.includes('vivo ZEISS') && saved.desc.includes('Natural')")
+    page.click("#quickOriginal")
+    assert page.evaluate("s.id===-1 && engine===3")
+    page.keyboard.press("Escape")
+    assert page.evaluate("!quickOpen() && $('rail').clientWidth>0")
+    page.click("#engine")
+    page.click('[data-engine="0"]')
     page.click("#shutter")
     page.click("#album")
     assert page.evaluate("saved.img.startsWith('data:image/jpeg;')")
@@ -103,7 +133,9 @@ def check(browser, url):
     assert page.evaluate("mode==='photo' && s.id===-1")
     page.click("#panToggle")
     assert page.evaluate("mode==='xpan' && s.id===15 && paper===1")
-    print("Desktop OK, 25 looks, GR, XPan, controls, frame")
+    page.dblclick('#colorPad', position={"x":25,"y":25})
+    assert page.evaluate("s.chroma===0 && s.tone===0 && s.id===15")
+    print("Desktop OK, 25 looks, GR, XPan, inline palette, engine, controls, frame")
     page.close()
     for width,height in [(844,390),(915,412)]:
         m=open_view(browser,url+"?mode=xpan",width,height,True,errors)
@@ -123,21 +155,41 @@ def check(browser, url):
         m.tap("#mobileSamples")
         m.tap('[data-n="2"]')
         m.tap("#close-editor")
-        m.tap("#open-editor")
+        initial = m.locator("#view").bounding_box()
+        m.tap("#looks")
+        assert m.evaluate("""() => {
+            const pos=id=>$(id).getBoundingClientRect();
+            return quickOpen() && $('tools').contains($('engine')) && !$('screen').inert &&
+              pos('engine').width>90 && pos('zoomrow').bottom<=pos('quick').top &&
+              pos('quick').bottom<=pos('shutter').top && pos('zoom').right<=pos('looks').left;
+        }""")
+        assert m.locator("#view").bounding_box()==initial
         if width==390:
-            # Send a genuine touch drag through Chromium's input system.
-            m.wait_for_timeout(220)
-            session=m.context.new_cdp_session(m)
-            box=m.locator("#swatches").bounding_box()
-            cx=box["x"]+box["width"]/2
-            cy=box["y"]+box["height"]/2
-            for step in range(11):
-                session.send("Input.dispatchTouchEvent",{"type":"touchMove" if step else "touchStart","touchPoints":[{"x":cx-step*11,"y":cy}]})
-                m.wait_for_timeout(30)
-            m.wait_for_timeout(130)
-            session.send("Input.dispatchTouchEvent",{"type":"touchEnd","touchPoints":[]})
+            m.wait_for_timeout(260)
+            swipe_left(m, "#swatches", 84)
             m.locator('[data-look="0"][aria-pressed="true"]').wait_for(timeout=4000)
-            session.detach()
+            m.tap("#engine")
+            m.tap('[data-engine="4"]')
+            assert m.evaluate("engine===4 && s.id===0 && quickOpen() && mode==='photo'")
+            m.fill("#quickAmount", "57")
+            assert m.evaluate("s.amount===57 && $('pct').textContent==='57%'")
+            swipe_left(m, "#view", 99)
+            assert m.evaluate("mode==='photo' && s.id===1 && s.amount===100")
+            m.tap("#shutter")
+            assert m.evaluate("saved.desc.includes('Leica') && saved.desc.includes('Nắng sớm')")
+            m.tap("#quickLabel")
+            m.tap('[data-group="2"]')
+            assert m.evaluate("engine===4 && s.id===10 && mode==='photo' && quickOpen()")
+            m.tap("#quickOriginal")
+        m.tap("#looks")
+        assert m.evaluate("!quickOpen() && mode==='photo'")
+        m.tap("#open-editor")
+        m.tap("#quickEdit")
+        assert m.evaluate("ed() && !quickOpen() && $('filmHome').contains($('swatches'))")
+        if width==390:
+            m.wait_for_timeout(220)
+            swipe_left(m, "#swatches", 110)
+            m.locator('[data-look="0"][aria-pressed="true"]').wait_for(timeout=4000)
             m.tap('#reset')
         for _ in range(7):
             m.tap("#nextLook")
@@ -156,6 +208,15 @@ def check(browser, url):
         assert m.evaluate('zoom===40 && mode==="gr"')
         print("Touch OK", width, height)
         m.close()
+    demo = open_view(browser, url+"?mode=photo&palette=1&engine=3&look=V03",390,844,True,errors)
+    assert demo.evaluate("quickOpen() && mode==='photo' && engine===3 && s.id===17")
+    demo.tap("#looks")
+    demo.tap('#modes [data-mode="video"]')
+    assert not demo.locator("#engine").is_visible()
+    assert not demo.locator("#looks").is_visible()
+    demo.tap('#modes [data-mode="photo"]')
+    assert demo.evaluate("mode==='photo' && engine===3 && s.id===17 && $('tools').contains($('engine'))")
+    demo.close()
     assert not errors, errors
 
 

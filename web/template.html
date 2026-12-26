@@ -71,7 +71,15 @@ https://images.unsplash.com/photo-1542051841857-5f90071e7989
       <div id="evbox" hidden><button id="evreset">EV</button><input id="ev" aria-label="Bù sáng" type="range" min="-6" max="6" value="0"><span id="evval">0</span></div>
       <div id="zoomrow"><button id="grpro" hidden><span>Auto</span><span>Pro</span></button>
        <div id="zoom" role="group" aria-label="Tiêu cự"></div>
-       <button id="looks" aria-label="Bảng màu" title="Bảng màu"><svg><use href="#i-art"/></svg></button></div>
+       <button id="looks" aria-label="Bảng màu" aria-controls="quick" aria-expanded="false"><svg><use href="#i-pal"/></svg><span>Màu</span></button></div>
+      <section id="quick" aria-label="Chọn nhanh màu ảnh" hidden>
+       <div class="quickHeader"><button id="quickOriginal">Gốc</button>
+        <button id="quickLabel" aria-live="polite" aria-haspopup="dialog"></button>
+        <button id="quickEdit" aria-label="Chỉnh sáng, độ đậm và khung ảnh">Chỉnh ›</button>
+       </div>
+       <div id="quickCards"></div>
+       <label class="quickStrength">Cường độ <input type="range" id="quickAmount" min="0" max="100" aria-label="Cường độ màu"><output id="quickValue"></output></label>
+      </section>
       <div id="rail"><div id="modes"></div></div>
      </div>
      <div class="dock">
@@ -94,9 +102,11 @@ https://images.unsplash.com/photo-1542051841857-5f90071e7989
     <button id="close-editor" aria-label="Đóng"><svg><use href="#i-close"/></svg></button>
   </div>
   <div class="edit-scroll">
-   <div id="filmStrip"><div id="swatches" role="group" aria-label="Vuốt ngang để chọn màu"></div>
+   <div id="filmHome"><div id="filmStrip"><div id="swatches" role="group" aria-label="Vuốt ngang để chọn màu"></div>
     <button id="previousLook" aria-label="Màu trước">‹</button><button id="nextLook" aria-label="Màu tiếp">›</button>
    </div>
+   </div>
+   <div id="collections" role="group" aria-label="Đi tới nhóm màu" hidden></div>
    <div id="tune">
     <div class="caption"><b id="lookname"></b><span id="code">Gốc</span></div>
     <label for="amount" class="caption">Cường độ<output id="pct">100%</output></label>
@@ -109,7 +119,7 @@ https://images.unsplash.com/photo-1542051841857-5f90071e7989
    </div>
    <div id="samples"><div class="caption">Ảnh mô phỏng<button id="info" aria-label="Về ảnh và bảng màu"><svg><use href="#i-info"/></svg></button></div>
    <div id="samplelist"></div></div>
-   <p class="help">Chạm đúp <b>28 mm</b> hoặc <b>40 mm</b> trong GR để cắt gần hơn. Chạm lại để về tiêu cự cũ.</p>
+   <p class="help">Chọn <b>Xử lý</b> ở đầu máy ảnh để đổi phong cách. Mở <b>Màu</b> rồi vuốt ngang trên ảnh để thử từng tông.</p>
   </div>
   <div class="actions"><button id="ab" class="linebtn"><svg><use href="#i-compare"/></svg>Giữ xem gốc</button>
   <button class="black" id="copy"><svg><use href="#i-copy"/></svg>Sao chép mã</button></div>

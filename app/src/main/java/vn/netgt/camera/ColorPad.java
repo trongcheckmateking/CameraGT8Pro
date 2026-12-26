@@ -8,6 +8,9 @@ final class ColorPad extends View {
   final PaletteDialog sheet;
   final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
   final int pad;
+  private long lastTap = -1000;
+  private float downX, downY, tapX, tapY;
+  private boolean tapped;
 
   ColorPad(PaletteDialog sheet) {
     super(sheet.a);
@@ -26,11 +29,11 @@ final class ColorPad extends View {
     paint.setShader(new LinearGradient(0, 0, 0, h, 0x70fffbea, 0xa8000000, Shader.TileMode.CLAMP));
     c.drawRoundRect(0, 0, w, h, pad, pad, paint);
     paint.setShader(null);
-    for (int i = 1; i < 8; i++) {
-      paint.setColor(i == 4 ? 0x99ffffff : 0x33ffffff);
-      c.drawLine(i * w / 8, 0, i * w / 8, h, paint);
-      c.drawLine(0, i * h / 8, w, i * h / 8, paint);
-    }
+    for (int i = 1; i < 24; i++)
+      for (int j = 1; j < 10; j++) {
+        paint.setColor(i == 12 || j == 5 ? 0xafffffff : 0x5affffff);
+        c.drawCircle(i * w / 24, j * h / 10, pad * .09f, paint);
+      }
     float x = w * (100 + sheet.sliders[2].getProgress()) / 200f;
     float y = h * (100 - sheet.sliders[1].getProgress()) / 200f;
     paint.setColor(Color.WHITE);
@@ -47,10 +50,33 @@ final class ColorPad extends View {
     if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL)
       getParent().requestDisallowInterceptTouchEvent(false);
     if (action == MotionEvent.ACTION_CANCEL) return true;
-    sheet.sliders[1].setProgress(
-        100 - Math.round(200 * (event.getY() - pad) / Math.max(1, getHeight() - 2 * pad)));
-    sheet.sliders[2].setProgress(
-        Math.round(200 * (event.getX() - pad) / Math.max(1, getWidth() - 2 * pad)) - 100);
+    if (action == MotionEvent.ACTION_DOWN) {
+      downX = event.getX();
+      downY = event.getY();
+      tapped = true;
+    }
+    if (Math.hypot(event.getX() - downX, event.getY() - downY) > pad) tapped = false;
+    int tone = 100 - Math.round(200 * (event.getY() - pad) / Math.max(1, getHeight() - 2 * pad));
+    int color = Math.round(200 * (event.getX() - pad) / Math.max(1, getWidth() - 2 * pad)) - 100;
+    if (action == MotionEvent.ACTION_UP) {
+      if (tapped
+          && event.getEventTime() - lastTap <= ViewConfiguration.getDoubleTapTimeout()
+          && Math.hypot(event.getX() - tapX, event.getY() - tapY) < 2 * pad) {
+        tone = color = 0;
+        lastTap = -1000;
+      } else {
+        lastTap =
+            tapped
+                    && event.getEventTime() - event.getDownTime()
+                        < ViewConfiguration.getLongPressTimeout()
+                ? event.getEventTime()
+                : -1000;
+        tapX = event.getX();
+        tapY = event.getY();
+      }
+    }
+    sheet.sliders[1].setProgress(Math.abs(tone) < 5 ? 0 : tone);
+    sheet.sliders[2].setProgress(Math.abs(color) < 5 ? 0 : color);
     sheet.update();
     return true;
   }

@@ -64,11 +64,31 @@ function setupStudio() {
       alignCard(true);
     }
     s.chroma = clamp(Math.round(((e.clientX - rect.left) / rect.width) * 200) - 100, -100, 100);
+    if (Math.abs(s.chroma) < 5) s.chroma = 0;
     s.tone = clamp(100 - Math.round(((e.clientY - rect.top) / rect.height) * 200), -100, 100);
+    if (Math.abs(s.tone) < 5) s.tone = 0;
     sync();
     paint(true);
   }
+  let lastTap, start;
+  pad.onpointerup = (e) => {
+    if (Math.hypot(start.x - e.clientX, start.y - e.clientY) > 10) {
+      lastTap = null;
+      return;
+    }
+    if (
+      lastTap &&
+      e.timeStamp - lastTap.time < 300 &&
+      Math.hypot(e.clientX - lastTap.x, e.clientY - lastTap.y) < 24
+    ) {
+      s.tone = s.chroma = 0;
+      sync();
+      paint();
+      lastTap = null;
+    } else lastTap = { time: e.timeStamp, x: e.clientX, y: e.clientY };
+  };
   pad.onpointerdown = (e) => {
+    start = { x: e.clientX, y: e.clientY };
     pad.setPointerCapture(e.pointerId);
     choose(e);
   };

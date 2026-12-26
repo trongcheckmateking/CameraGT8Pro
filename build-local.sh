@@ -9,7 +9,7 @@ SRC=app/src/main
 OUT="$(mktemp -d "$PWD/build.XXXXXXXX")"
 mkdir -p "$OUT"/{classes,dex}
 "$BT/aapt2" compile --dir "$SRC/res" -o "$OUT/res.zip"
-sed 's|<manifest |<manifest package="vn.netgt.lab" android:versionCode="4" android:versionName="0.4.0" |' "$SRC/AndroidManifest.xml" > "$OUT/AndroidManifest.xml"
+sed 's|<manifest |<manifest package="vn.netgt.lab" android:versionCode="5" android:versionName="0.5.0" |' "$SRC/AndroidManifest.xml" > "$OUT/AndroidManifest.xml"
 "$BT/aapt2" link -A "$SRC/assets" -o "$OUT/app.apk" --manifest "$OUT/AndroidManifest.xml" -I "$API" --min-sdk-version 31 --target-sdk-version 35 "$OUT/res.zip"
 if [[ -n "${ECJ_JAR:-}" ]]; then
     java -jar "$ECJ_JAR" -source 1.8 -target 1.8 -encoding UTF-8 -proc:none -bootclasspath "$API:$BT/core-lambda-stubs.jar" -d "$OUT/classes" "$SRC"/java/vn/netgt/camera/*.java

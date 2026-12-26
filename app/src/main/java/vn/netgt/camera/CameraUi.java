@@ -43,7 +43,9 @@ final class CameraUi {
   }
 
   HorizontalScrollView strip;
-  Glyph lamp, palette;
+  Glyph lamp;
+  TextView palette;
+  QuickPalette quick;
   TextView exposureButton;
   boolean expanded;
   private float initialX, initialY, press;
@@ -83,12 +85,21 @@ final class CameraUi {
           a.guide.setSelected(v.isSelected());
           a.prefs.edit().putBoolean("grid", v.isSelected()).apply();
         });
-    a.camName = a.label("Ống kính", 12, INK);
+    a.camName = a.chip("Ống kính", INK, 0x99000000);
+    a.camName.setSingleLine();
+    a.camName.setAutoSizeTextTypeUniformWithConfiguration(
+        10, 13, 1, android.util.TypedValue.COMPLEX_UNIT_SP);
+    a.camName.setEllipsize(android.text.TextUtils.TruncateAt.END);
+    engineButton = a.chip("", LIME, 0xff2a261c);
+    engineButton.setSingleLine();
+    engineButton.setAutoSizeTextTypeUniformWithConfiguration(
+        10, 14, 1, android.util.TypedValue.COMPLEX_UNIT_SP);
+    engineButton.setOnClickListener(v -> a.chooseEngine());
     a.camName.setOnClickListener(v -> a.chooseCamera());
     a.tune = new Glyph(a, MENU, "Tùy chỉnh");
     a.tune.setOnClickListener(v -> a.options());
-    for (View v : new View[] {lamp, exposureButton, a.grid, a.camName, a.tune})
-      bar.addView(v, a.lp(0, 54, 1));
+    for (View v : new View[] {lamp, exposureButton, engineButton, a.grid, a.tune})
+      bar.addView(v, v == engineButton ? a.lp(0, 44, 3.4f) : a.lp(0, 54, 1));
     root.addView(bar, a.lp(-1, 68, 0));
     a.stage =
         new FrameLayout(a) {
@@ -145,12 +156,11 @@ final class CameraUi {
     a.reportButton = a.chip("Báo cáo", LIME, 0x99000000);
     a.reportButton.setOnClickListener(v -> a.report());
     a.stage.addView(a.reportButton, a.overlay(-2, 32, Gravity.TOP | Gravity.END, 12));
-    engineButton = a.chip("", INK, 0xc31e1e1d);
-    engineButton.setOnClickListener(v -> a.chooseEngine());
-    a.stage.addView(engineButton, a.overlay(-2, 40, Gravity.TOP | Gravity.END, 10));
+    a.stage.addView(a.camName, a.overlay(92, 40, Gravity.TOP | Gravity.END, 12));
     a.quality.setSingleLine();
     a.quality.setEllipsize(android.text.TextUtils.TruncateAt.END);
-    a.quality.setMaxWidth(a.dp(198));
+    a.quality.setMaxWidth(
+        a.dp(Math.min(198, a.getResources().getConfiguration().screenWidthDp - 126)));
     a.message = a.label(a.status, 15, INK);
     a.message.setBackground(a.bg(0xcf171a1c, 15));
     a.message.setPadding(a.dp(17), a.dp(12), a.dp(17), a.dp(12));
@@ -160,10 +170,15 @@ final class CameraUi {
     a.zoomRow.setBackground(a.bg(0x70000000, 28));
     a.zoomRow.setPadding(a.dp(3), a.dp(3), a.dp(3), a.dp(3));
     a.stage.addView(a.zoomRow, a.overlay(-2, 46, Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL, 16));
-    palette = new Glyph(a, PALETTE, "Bảng màu");
-    palette.setBackground(a.bg(0xaa111111, 24));
+    palette = a.chip("Màu", INK, 0xc0151515);
+    palette.setPadding(0, 0, 0, 0);
+    palette.setContentDescription("Mở bảng màu");
     palette.setOnClickListener(v -> a.showLooks());
-    a.stage.addView(palette, a.overlay(44, 44, Gravity.BOTTOM | Gravity.END, 16));
+    FrameLayout.LayoutParams colorPosition = a.overlay(54, 44, Gravity.BOTTOM | Gravity.END, 8);
+    colorPosition.bottomMargin = a.dp(16);
+    a.stage.addView(palette, colorPosition);
+    quick = new QuickPalette(a);
+    a.stage.addView(quick.tray, a.overlay(-1, QuickPalette.HEIGHT, Gravity.BOTTOM, 0));
     controls = a.line(false);
     controls.setPadding(a.dp(14), 0, a.dp(12), 0);
     a.hud = a.label("ISO —", 12, INK);
@@ -228,6 +243,7 @@ final class CameraUi {
           strip.post(this::center);
         });
     root.addView(strip, a.lp(-1, 50, 0));
+    root.addView(quick.level, a.lp(-1, 50, 0));
     dock = a.line(false);
     a.album = new Glyph(a, OPEN, "Mở ảnh hoặc video vừa lưu");
     a.album.setOnClickListener(v -> a.openLast());
@@ -266,7 +282,12 @@ final class CameraUi {
 
   void sync() {
     boolean pan = a.mode == XPAN;
-    for (View v : new View[] {bar, strip, dock}) v.setVisibility(pan ? View.GONE : View.VISIBLE);
+    if (quick.open && (!a.canColor() || pan)) {
+      quick.close();
+      return;
+    }
+    for (View v : new View[] {bar, dock}) v.setVisibility(pan ? View.GONE : View.VISIBLE);
+    strip.setVisibility(pan || quick.open ? View.GONE : View.VISIBLE);
     rail.setVisibility(pan ? View.VISIBLE : View.GONE);
     fire.setAlpha(a.ready && !a.busy ? 1 : .45f);
     paper.setText(a.border == 0 ? "Khung" : FilmPrint.PAPERS[a.border]);
@@ -276,14 +297,24 @@ final class CameraUi {
         !pan && (expanded || a.recording || a.mode == PRO) ? View.VISIBLE : View.GONE);
     a.reportButton.setVisibility(!pan && expanded ? View.VISIBLE : View.GONE);
     boolean available = a.canColor();
-    engineButton.setVisibility(available && (pan || !expanded) ? View.VISIBLE : View.GONE);
-    engineButton.setText(a.engine.label + "   ⌄");
+    a.camName.setVisibility(pan || expanded ? View.GONE : View.VISIBLE);
+    if (pan && engineButton.getParent() == bar) {
+      bar.removeView(engineButton);
+      a.stage.addView(engineButton, a.overlay(144, 40, Gravity.TOP | Gravity.END, 10));
+    } else if (!pan && engineButton.getParent() == a.stage) {
+      a.stage.removeView(engineButton);
+      bar.addView(engineButton, 2, a.lp(0, 44, 3.4f));
+    }
+    engineButton.setVisibility(available ? View.VISIBLE : View.GONE);
+    engineButton.setText((pan ? "" : "Xử lý  ·  ") + a.engine.label + "  ⌄");
     engineButton.setContentDescription("Chọn xử lý ảnh, hiện tại " + a.engine.label);
     engineButton.setEnabled(!a.blocked());
     palette.setVisibility(available ? View.VISIBLE : View.GONE);
     Look look = a.applied();
     palette.setSelected(look != null);
-    a.renderLook(look);
+    palette.setTextColor(quick.open || look != null ? LIME : INK);
+    palette.setContentDescription(quick.open ? "Đóng bảng màu" : "Mở bảng màu");
+    quick.sync(a.renderLook(look));
     if (look != null) a.quality.setText(look.code + " · " + look.name);
     if (pan) {
       a.quality.setText(
@@ -321,6 +352,10 @@ final class CameraUi {
           if (e.getActionMasked() == MotionEvent.ACTION_UP && a.focusTap) {
             float dx = e.getX() - initialX, dy = e.getY() - initialY;
             if (a.mode != XPAN && Math.abs(dx) > a.dp(50) && Math.abs(dx) > Math.abs(dy)) {
+              if (quick.open) {
+                quick.step(dx > 0 ? -1 : 1);
+                return true;
+              }
               for (int i = 0; i < order.length; i++)
                 if (a.mode == order[i]) {
                   a.selectMode(

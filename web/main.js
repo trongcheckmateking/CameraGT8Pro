@@ -135,6 +135,7 @@ function fit() {
   center();
 }
 function editor(on, sample = false) {
+  if (on && quickOpen()) quickPalette(false);
   if (!compact.matches && !document.body.classList.contains("solo")) {
     if (on) {
       if (!sample) $("filmStrip").scrollIntoView({ block: "nearest" });
@@ -160,7 +161,7 @@ function solo(on) {
 listen("expand", () => solo(true));
 listen("leave", () => solo(false));
 listen("mobileSamples", () => editor(true, true));
-listen("open-editor", () => editor(true));
+listen("open-editor", openPalette);
 listen("close-editor", () => editor(false));
 q(".canvas").addEventListener(
   "click",
@@ -256,20 +257,21 @@ function swatches() {
   alignCard();
 }
 function pick(id) {
-  s.id = id;
-  s.bank = id < 0 ? 0 : Math.floor(id / 5);
-  if (id < 0) {
+  if (id !== s.id || id < 0) {
+    s.amount = 100;
     s.tone = 0;
     s.chroma = 0;
   }
-  if (s.amount === 0) s.amount = 100;
+  s.id = id;
+  s.bank = id < 0 ? 0 : Math.floor(id / 5);
   sync();
   alignCard(true);
   paint();
 }
 function sync() {
   studioSync();
-  $("engine").textContent = engines[engine][0];
+  $("engine").textContent = (mode === "xpan" ? "" : "Xử lý  ·  ") + engines[engine][0];
+  syncQuick();
   $("engine").setAttribute("aria-label", "Xử lý ảnh · " + engines[engine][0]);
   show($("engine"), mode !== "video" && mode !== "high");
   $("lookname").textContent = name();
@@ -482,6 +484,7 @@ function change(k) {
   if (busy()) return;
   if (k === "more") return more();
   if (k === mode) return;
+  if (quickOpen()) quickPalette(false);
   reticle?.cancel();
   show($("hint"), false);
   show($("evbox"), false);
@@ -528,8 +531,10 @@ listen("evreset", () => {
   tools();
 });
 function tools() {
-  const w = $("tools");
+  const w = $("tools"),
+    selector = $("engine");
   w.replaceChildren();
+  if (["high", "video", "xpan"].includes(mode)) $("finder").prepend(selector);
   const act = (k, title, html, f, on = false) => {
     const b = button(
       w,
@@ -583,6 +588,7 @@ function tools() {
       raw,
     );
   ev();
+  if (mode !== "video" && mode !== "xpan") w.append(selector);
   if (mode === "gr")
     act(
       "snap",
@@ -605,17 +611,6 @@ function tools() {
       tools();
     });
   } else {
-    act(
-      "live",
-      "Ảnh động",
-      icon("live"),
-      () => {
-        live = !live;
-        tips(live ? "Bật ảnh động · Mô phỏng" : "Tắt ảnh động");
-        tools();
-      },
-      live,
-    ).classList.toggle("off", !live);
     act(
       "sport",
       "Chụp chuyển động",
@@ -642,7 +637,7 @@ function render() {
   show($("flip"), mode !== "high" && mode !== "land" && mode !== "xpan");
   $("flip").disabled = busy();
   $("album").disabled = busy();
-  show($("looks"), !gr && mode !== "high");
+  show($("looks"), !vid && mode !== "high");
   show($("full"), gr);
   show($("grpro"), gr);
   all("#grpro span").forEach((b, i) => b.classList.toggle("selected", i === Number(pro)));
@@ -691,10 +686,16 @@ function more() {
 }
 function settings() {
   pop("Tùy chọn");
-  line("Bảng màu", key() + "  ›", () => {
-    close();
-    editor(true);
-  });
+  if (!["video", "high"].includes(mode))
+    line("Bảng màu", key() + "  ›", () => {
+      close();
+      if (!quickOpen()) openPalette();
+    });
+  if (!["video", "high", "gr", "xpan"].includes(mode))
+    line("Ảnh động", live ? "Bật" : "Tắt", () => {
+      live = !live;
+      settings();
+    });
   line("Lưới 3 × 3", grid ? "Bật" : "Tắt", () => {
     grid = !grid;
     show(q(".guides"), grid);
@@ -737,12 +738,14 @@ listen("grpro", () => {
   } else show($("evbox"), false);
 });
 listen("full", () => {
+  if (quickOpen()) quickPalette(false);
   $("screen").classList.add("clean");
   tips("Chạm khung ngắm để hiện lại");
 });
 listen("flip", () => {
-  if (mode === "gr") return editor(true);
+  if (mode === "gr") return openPalette();
   if (busy()) return;
+  if (quickOpen()) quickPalette(false);
   front = !front;
   zoom = 1;
   ex = 0;
@@ -751,8 +754,8 @@ listen("flip", () => {
   tools();
   animate($("view"), [{ opacity: 0.3 }, { opacity: 1 }]);
 });
-listen("looks", () => editor(true));
-listen("lookTag", () => editor(true));
+listen("looks", openPalette);
+listen("lookTag", openPalette);
 function frame() {
   clearTimeout(refreshTimer);
   paint();
@@ -876,6 +879,7 @@ function distance() {
   return Math.hypot(q.x - p.x, q.y - p.y);
 }
 function shift(dir) {
+  if (quickOpen()) return moveColor(dir);
   const i = nav.findIndex((x) => mode === x[0]);
   if (mode === "xpan") return;
   if (i < 0) return change("photo");
@@ -986,6 +990,7 @@ listen("shutter", (e) => {
   dragged = false;
 });
 function reset() {
+  if (quickOpen()) quickPalette(false);
   clearInterval(tick);
   clearInterval(count);
   count = video = 0;
@@ -1026,6 +1031,7 @@ window.addEventListener("keydown", (e) => {
     if (ed()) editor(false);
     else if (!$("popup").hidden) close();
     else if (!$("evbox").hidden) show($("evbox"), false);
+    else if (quickOpen()) quickPalette(false);
     else solo(false);
     return;
   }
@@ -1047,4 +1053,5 @@ if (Number.isInteger(selectedEngine) && selectedEngine > 0 && selectedEngine < e
   chooseEngine(selectedEngine);
 const selectedLook = styles.findIndex((r) => r[0] === query.get("look"));
 if (selectedLook >= 0) pick(selectedLook);
+if (query.get("palette") === "1" && mode !== "xpan") quickPalette(true);
 document.fonts.ready.then(fit);

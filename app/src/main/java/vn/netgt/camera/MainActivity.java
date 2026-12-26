@@ -224,9 +224,24 @@ public final class MainActivity extends Activity implements TextureView.SurfaceT
   void chooseEngine() {
     if (!canColor() || blocked()) return;
     Engine[] engines = Engine.values();
-    String[] labels = new String[engines.length];
-    for (int i = 0; i < engines.length; i++)
-      labels[i] = engines[i].label + "   /   " + engines[i].description;
+    ArrayAdapter<Engine> labels =
+        new ArrayAdapter<Engine>(
+            this, android.R.layout.simple_list_item_2, android.R.id.text1, engines) {
+          @Override
+          public View getView(int position, View recycled, ViewGroup parent) {
+            View row = super.getView(position, recycled, parent);
+            Engine item = engines[position];
+            TextView title = row.findViewById(android.R.id.text1),
+                note = row.findViewById(android.R.id.text2);
+            title.setText((engine == item ? "✓   " : "") + item.label);
+            title.setTextColor(engine == item ? LIME : INK);
+            title.setTextSize(16);
+            note.setText(item.description);
+            note.setTextColor(0xffbcbcbc);
+            note.setTextSize(13);
+            return row;
+          }
+        };
     new AlertDialog.Builder(this)
         .setTitle("Xử lý ảnh · Nét GT")
         .setSingleChoiceItems(
@@ -270,11 +285,15 @@ public final class MainActivity extends Activity implements TextureView.SurfaceT
         prefs.getInt(key + "Chroma", 0));
   }
 
-  void commitLook(Look next) {
-    String key = mode == GR ? "gr" : mode == XPAN ? "pan" : "normal";
+  void stageLook(Look next) {
     if (mode == XPAN) panStyle = next;
     else if (mode == GR) grStyle = next;
     else chosen = next;
+  }
+
+  void commitLook(Look next) {
+    stageLook(next);
+    String key = mode == GR ? "gr" : mode == XPAN ? "pan" : "normal";
     prefs
         .edit()
         .putInt(key + "Id", next == null ? -1 : next.id)
@@ -303,7 +322,9 @@ public final class MainActivity extends Activity implements TextureView.SurfaceT
   }
 
   void showLooks() {
-    if (!blocked() && canColor()) new PaletteDialog(this).open();
+    if (blocked() || !canColor()) return;
+    if (mode == XPAN) new PaletteDialog(this).open();
+    else layout.quick.toggle();
   }
 
   /**
@@ -312,6 +333,7 @@ public final class MainActivity extends Activity implements TextureView.SurfaceT
    */
   void naturalBaseline() {
     if (blocked() || cc == null) return;
+    layout.quick.close();
     stopVendor();
     mode = PHOTO;
     highRes = false;
@@ -400,6 +422,10 @@ public final class MainActivity extends Activity implements TextureView.SurfaceT
 
   @Override
   public void onBackPressed() {
+    if (layout.quick.open) {
+      layout.quick.close();
+      return;
+    }
     if (mode == XPAN) {
       selectMode(PHOTO);
       return;
@@ -421,6 +447,7 @@ public final class MainActivity extends Activity implements TextureView.SurfaceT
   @Override
   protected void onPause() {
     resumed = false;
+    layout.quick.close();
     orientation.disable();
     closeDevice();
     super.onPause();
@@ -697,6 +724,7 @@ public final class MainActivity extends Activity implements TextureView.SurfaceT
 
   void selectMode(int pos) {
     if (blocked() || pos == mode) return;
+    layout.quick.close();
     stopVendor();
     int before = mode;
     mode = pos;
@@ -719,6 +747,7 @@ public final class MainActivity extends Activity implements TextureView.SurfaceT
 
   void changeCamera(String key) {
     if (blocked() || key.equals(id)) return;
+    layout.quick.close();
     closeDevice();
     id = key;
     cc = null;
@@ -863,8 +892,8 @@ public final class MainActivity extends Activity implements TextureView.SurfaceT
     if (zoomRange.contains(.6f)) list.add(.6f);
     else if (zoomRange.getLower() < .98f) list.add(zoomRange.getLower());
     for (float f : new float[] {1, 2, 3, 6}) if (zoomRange.contains(f)) list.add(f);
-    int availableDp = (int) (getResources().getConfiguration().screenWidthDp - 132);
-    int cell = Math.min(41, Math.max(30, availableDp / (list.size() + 1)));
+    int availableDp = getResources().getConfiguration().screenWidthDp - 142;
+    int cell = Math.min(41, Math.max(28, availableDp / (list.size() + 1)));
     boolean marked = false;
     for (float f : list) {
       boolean active = Math.abs(zoom - f) < .02;
