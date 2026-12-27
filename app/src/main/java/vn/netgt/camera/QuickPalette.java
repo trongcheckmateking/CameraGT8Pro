@@ -6,44 +6,51 @@ import android.graphics.drawable.GradientDrawable;
 import android.view.*;
 import android.widget.*;
 
-/** Inline controls share the photo screen. The finder and shutter never change size. */
+/** Settings stay inside the finder, without changing the camera surface or mode strip. */
 final class QuickPalette {
-  static final int HEIGHT = 122;
   final MainActivity a;
-  final LinearLayout tray, level;
-  final TextView title, percent;
+  final LinearLayout tray;
+  final TextView title, percent, readings;
   final SeekBar strength;
+  final ColorPad pad;
+  final int height;
   FilmCards cards;
   boolean open;
   private Runnable releaseBack;
 
   QuickPalette(MainActivity a) {
     this.a = a;
+    height = a.getResources().getConfiguration().screenHeightDp < 660 ? 186 : 216;
     tray = a.line(true);
     tray.setClickable(true);
     tray.setBackground(
         new GradientDrawable(
             GradientDrawable.Orientation.TOP_BOTTOM,
-            new int[] {0x33000000, 0xb8000000, 0xff000000}));
+            new int[] {0x65000000, 0xd8121212, 0xfa0b0b0b}));
     LinearLayout header = a.line(false);
     TextView original = a.label("Gốc", 13, INK);
     original.setOnClickListener(v -> select(-1));
-    header.addView(original, a.lp(62, 44, 0));
+    header.addView(original, a.lp(62, 42, 0));
     title = a.label("", 13, LIME);
     title.setMaxLines(2);
-    title.setOnClickListener(v -> chooseCollection());
-    header.addView(title, a.lp(0, 44, 1));
-    TextView advanced = a.label("Chỉnh  ›", 13, INK);
-    advanced.setContentDescription("Chỉnh sáng, độ đậm và khung ảnh");
+    header.addView(title, a.lp(0, 42, 1));
+    TextView advanced = a.label("Thêm  ›", 13, INK);
+    advanced.setContentDescription("Chỉnh chi tiết, so sánh và khung ảnh");
     advanced.setOnClickListener(
         v -> {
           if (a.canColor() && !a.blocked()) new PaletteDialog(a).open();
         });
-    header.addView(advanced, a.lp(62, 44, 0));
-    tray.addView(header, a.lp(-1, 44, 0));
-    level = a.line(false);
-    level.setPadding(a.dp(15), 0, a.dp(15), 0);
-    level.addView(a.label("Cường độ", 13, INK), a.lp(72, 48, 0));
+    header.addView(advanced, a.lp(62, 42, 0));
+    tray.addView(header, a.lp(-1, 42, 0));
+    LinearLayout bottom = a.line(false);
+    bottom.setPadding(a.dp(8), 0, a.dp(8), a.dp(4));
+    pad = new ColorPad(a, this::drag);
+    bottom.addView(pad, a.lp(0, -1, 1.1f));
+    LinearLayout level = a.line(true);
+    readings = a.label("", 12, INK);
+    level.addView(readings, a.lp(-1, 0, 1));
+    percent = a.label("", 12, LIME);
+    level.addView(percent, a.lp(-1, 0, 1));
     strength = new SeekBar(a);
     strength.setContentDescription("Cường độ màu");
     strength.setMax(100);
@@ -57,25 +64,45 @@ final class QuickPalette {
 
           public void onStopTrackingTouch(SeekBar b) {
             tracking = false;
-            if (open && a.canColor()) a.commitLook(a.selection());
+            if (open && !a.blocked() && a.canColor()) a.commitLook(a.selection());
           }
 
           public void onProgressChanged(SeekBar b, int value, boolean user) {
-            Look l = a.selection();
-            if (!user || l == null || !open || a.blocked() || !a.canColor()) return;
-            Look next = a.library.get(l.id, value, l.tone, l.chroma);
-            if (tracking) {
-              a.stageLook(next);
-              percent.setText(value + "%");
-              a.renderLook(next);
-            } else a.commitLook(next);
+            if (!user || !editable()) return;
+            Look l = current();
+            adjust(a.library.get(l.id, value, l.tone, l.chroma), !tracking);
           }
         });
-    level.addView(strength, a.lp(0, 48, 1));
-    percent = a.label("", 13, LIME);
-    level.addView(percent, a.lp(46, 48, 0));
+    level.addView(strength, a.lp(-1, 38, 0));
+    bottom.addView(level, a.lp(0, -1, 1));
+    tray.addView(bottom, a.lp(-1, 0, 1));
     tray.setVisibility(View.GONE);
-    level.setVisibility(View.GONE);
+  }
+
+  boolean editable() {
+    return open && !a.blocked() && a.canColor();
+  }
+
+  Look current() {
+    Look l = a.selection();
+    return l != null ? l : a.library.get(a.engine.first(), 100, 0, 0);
+  }
+
+  void drag(int tone, int chroma, boolean finish) {
+    if (!editable()) return;
+    Look l = current();
+    if (!finish && a.selection() != null && tone == l.tone && chroma == l.chroma) return;
+    adjust(a.library.get(l.id, l.amount, tone, chroma), finish);
+  }
+
+  private void adjust(Look next, boolean finish) {
+    if (finish) {
+      a.commitLook(next);
+      return;
+    }
+    // Drawing a gesture must not rebuild the zoom buttons or write preferences each frame.
+    a.stageLook(next);
+    display(next, a.renderLook(next));
   }
 
   void toggle() {
@@ -85,13 +112,12 @@ final class QuickPalette {
     }
     if (!a.canColor() || a.blocked() || a.mode == MainActivity.XPAN) return;
     if (cards == null) {
-      cards = new FilmCards(a, true, this::select);
-      tray.addView(cards.strip, a.lp(-1, 78, 0));
+      cards = new FilmCards(a, this::select);
+      tray.addView(cards.strip, 1, a.lp(-1, 72, 0));
     }
     open = true;
     if (android.os.Build.VERSION.SDK_INT >= 33) registerBack();
     cards.rendered = null;
-    cards.strip.center(cards.slot(selectedId()), false);
     visibility(true);
     a.layout.sync();
   }
@@ -107,11 +133,9 @@ final class QuickPalette {
 
   private void visibility(boolean on) {
     tray.setVisibility(on ? View.VISIBLE : View.GONE);
-    level.setVisibility(on ? View.VISIBLE : View.GONE);
-    a.layout.strip.setVisibility(on || a.mode == MainActivity.XPAN ? View.GONE : View.VISIBLE);
     for (View v : new View[] {a.zoomRow, a.layout.palette}) {
       FrameLayout.LayoutParams params = (FrameLayout.LayoutParams) v.getLayoutParams();
-      params.bottomMargin = a.dp(on ? HEIGHT + 4 : 16);
+      params.bottomMargin = a.dp(on ? height + 4 : 16);
       v.setLayoutParams(params);
     }
     a.layout.palette.setText(on ? "Xong" : "Màu");
@@ -122,7 +146,6 @@ final class QuickPalette {
     open = false;
     if (releaseBack != null) releaseBack.run();
     releaseBack = null;
-    cards.strip.center(cards.slot(selectedId()), false);
     visibility(false);
     a.layout.sync();
   }
@@ -132,56 +155,30 @@ final class QuickPalette {
   }
 
   void step(int dir) {
-    if (!open) return;
-    select(cards.id(cards.slot(selectedId()) + dir));
-  }
-
-  private void chooseCollection() {
-    if (!open || !a.canColor() || a.blocked()) return;
-    Look.Library library = a.library;
-    String[] entries = new String[library.groups.length];
-    int group = selectedId() < 0 ? -1 : selectedId() / 5;
-    for (int i = 0; i < entries.length; i++)
-      entries[i] =
-          library.groups[i] + "   ·   " + library.codes[5 * i] + " – " + library.codes[5 * i + 4];
-    new android.app.AlertDialog.Builder(a)
-        .setTitle("Bộ màu")
-        .setSingleChoiceItems(
-            entries,
-            group,
-            (dialog, i) -> {
-              if (i != group) select(i * 5);
-              dialog.dismiss();
-            })
-        .setNegativeButton("Đóng", null)
-        .show();
+    if (editable()) select(a.engine.step(selectedId(), dir));
   }
 
   void select(int id) {
-    if (!open) return;
-    if (!a.canColor() || a.blocked()) {
-      cards.strip.center(cards.slot(selectedId()), false);
-      return;
-    }
-    cards.strip.center(cards.slot(id), true);
+    if (!editable() || (id != -1 && !a.engine.owns(id))) return;
     if (id != selectedId()) a.commitLook(id < 0 ? null : a.library.get(id, 100, 0, 0));
   }
 
   void sync(boolean live) {
     if (!open) return;
-    Look l = a.selection();
-    int slot = cards.slot(selectedId());
-    if (cards.strip.current != slot) cards.strip.center(slot, false);
     cards.refresh();
+    strength.setEnabled(!a.blocked());
+    pad.setEnabled(!a.blocked());
+    display(a.selection(), live);
+  }
+
+  void display(Look l, boolean live) {
     cards.mark(selectedId());
-    String label =
-        l == null
-            ? "Vuốt để chọn màu"
-            : a.library.groups[l.id / 5] + "  ·  " + l.name + (live ? "" : " · Chỉ khi lưu");
-    title.setText(label + "  ⌄");
-    title.setContentDescription("Chọn bộ màu, " + label);
-    strength.setEnabled(l != null && !a.blocked());
+    title.setText(
+        a.engine.label + "  ·  " + (l == null ? "Gốc" : l.name) + (live ? "" : " · Khi lưu"));
+    int tone = l == null ? 0 : l.tone, chroma = l == null ? 0 : l.chroma;
+    pad.setValues(tone, chroma);
+    readings.setText("Sáng  " + tone + "     Đậm  " + chroma);
     strength.setProgress(l == null ? 0 : l.amount);
-    percent.setText(l == null ? "—" : l.amount + "%");
+    percent.setText("Cường độ   " + (l == null ? "—" : l.amount + "%"));
   }
 }

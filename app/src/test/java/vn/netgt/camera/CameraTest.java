@@ -289,7 +289,7 @@ public class CameraTest {
     assertTrue(
         new android.media.ExifInterface(new ByteArrayInputStream(engineBytes))
             .getAttribute("Software")
-            .contains("0.5.0 H"));
+            .contains("0.6.0 H"));
     MediaFiles report = MediaFiles.save(a, "json", out -> out.write("{}".getBytes()));
     assertEquals("{}", results.get(report.uri).toString());
     int n = results.size();
@@ -536,11 +536,12 @@ public class CameraTest {
     profile();
     assertNotNull(a.library);
     assertEquals(25, a.library.codes.length);
+    a.selectEngine(Engine.GR);
     Look style = a.library.get(6, 100, 2, 4);
     assertTrue("GPU preview failed", a.renderLook(style));
     a.commitLook(style);
-    assertSame(style, a.applied());
-    assertEquals("R02", a.readLook("normal", -1).code);
+    assertEquals(style.metadata(), a.applied().metadata());
+    assertEquals("R02", a.readLook("normal.GR.", -1).code);
     a.selectMode(MainActivity.GR);
     assertEquals("R01", a.applied().code);
     render("ricoh");
@@ -551,7 +552,7 @@ public class CameraTest {
     assertNull(a.applied());
     a.raw = false;
     a.selectMode(MainActivity.PHOTO);
-    assertSame(style, a.applied());
+    assertEquals(style.metadata(), a.applied().metadata());
     a.highRes = true;
     assertNull(a.applied());
     a.highRes = false;
@@ -566,122 +567,136 @@ public class CameraTest {
     assertEquals(0, a.ev);
   }
 
+  void holdPhoto(Engine engine) {
+    assertTrue(a.tabs[MainActivity.PHOTO].performLongClick());
+    AlertDialog choice = ShadowAlertDialog.getLatestAlertDialog();
+    assertNotNull(choice);
+    choice.getListView().performItemClick(null, engine.ordinal(), engine.ordinal());
+    assertEquals(engine, a.engine);
+    assertTrue(a.layout.quick.open);
+  }
+
   @Test
   public void photoQuickPalette() throws Exception {
     profile();
-    render("mainclosed");
+    render("closed6");
     int height = a.stage.getHeight();
-    assertSame(a.layout.bar, a.layout.engineButton.getParent());
-    a.layout.exposureButton.performClick();
-    assertTrue(a.layout.engineButton.isShown());
-    a.layout.exposureButton.performClick();
-    a.layout.palette.performClick();
+    assertEquals(4, a.layout.bar.getChildCount());
+    holdPhoto(Engine.V);
     QuickPalette quick = a.layout.quick;
-    assertTrue(quick.open);
-    render("maincolors");
+    assertEquals("V01", a.applied().code);
+    quick.cards.codes[1].performClick();
+    assertEquals("V02", a.applied().code);
+    quick.drag(17, -26, true);
+    render("vivo6");
+    assertTrue(quick.pad.isShown());
     assertEquals(height, a.stage.getHeight());
     assertTrue(a.shutter.isShown());
+    assertTrue(a.tabs[MainActivity.PHOTO].isShown());
     assertTrue(a.zoomRow.isShown());
     assertTrue(a.zoomRow.getBottom() <= quick.tray.getTop());
     assertTrue(a.zoomRow.getRight() <= a.layout.palette.getLeft());
-    assertEquals(5, quick.cards.strip.current);
+    holdPhoto(Engine.L);
+    assertEquals("L01", a.applied().code);
     quick.step(-1);
     assertEquals("L05", a.applied().code);
-    quick.step(1);
-    assertNull(a.applied());
-    quick.step(1);
-    assertEquals("C01", a.readLook("normal", -1).code);
-    a.commitLook(a.library.get(0, 63, 11, -20));
-    a.layout.engineButton.performClick();
-    AlertDialog choice = ShadowAlertDialog.getLatestAlertDialog();
-    assertNotNull(choice);
-    choice.getListView().performItemClick(null, 3, 3);
-    assertEquals(Engine.V, a.engine);
-    assertEquals(63, a.applied().amount);
-    assertEquals(11, a.applied().tone);
-    assertEquals(-20, a.applied().chroma);
-    assertTrue(quick.open);
-    quick.cards.codes[17].performClick();
+    holdPhoto(Engine.V);
     assertEquals("V02", a.applied().code);
-    assertEquals(0, a.applied().tone);
-    assertEquals(100, a.applied().amount);
-    assertEquals(Engine.V, a.engine);
-    quick.cards.strip.center(quick.cards.slot(16), false);
-    render("mainvivo");
+    assertEquals(17, a.applied().tone);
+    assertEquals(-26, a.applied().chroma);
     a.onBackPressed();
     assertFalse(quick.open);
-    assertEquals("V02", a.applied().code);
-    assertEquals(MainActivity.PHOTO, a.mode);
-    assertTrue(a.layout.strip.isShown());
-    a.layout.palette.performClick();
     a.selectMode(MainActivity.XPAN);
-    assertFalse(quick.open);
-    assertSame(a.stage, a.layout.engineButton.getParent());
+    assertEquals(Engine.H, a.engine);
+    assertEquals("H01", a.applied().code);
     a.selectMode(MainActivity.PHOTO);
-    assertSame(a.layout.bar, a.layout.engineButton.getParent());
+    assertEquals(Engine.V, a.engine);
     assertEquals("V02", a.applied().code);
   }
 
   @Test
   public void photoPaletteGesturesAndGuard() throws Exception {
     profile();
-    a.layout.palette.performClick();
+    holdPhoto(Engine.V);
     QuickPalette quick = a.layout.quick;
-    render("maingestures");
+    render("vivoStart6");
     long t = android.os.SystemClock.uptimeMillis();
-    for (int action : new int[] {MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP}) {
-      MotionEvent event =
-          MotionEvent.obtain(t, t + action * 100, action, 420 - 180 * action, 300, 0);
-      a.texture.dispatchTouchEvent(event);
-      event.recycle();
+    for (View target : new View[] {a.texture, quick.cards.strip}) {
+      for (int action :
+          new int[] {MotionEvent.ACTION_DOWN, MotionEvent.ACTION_MOVE, MotionEvent.ACTION_UP}) {
+        MotionEvent event =
+            MotionEvent.obtain(
+                t, t += 60, action, action == MotionEvent.ACTION_DOWN ? 425 : 245, 55, 0);
+        target.dispatchTouchEvent(event);
+        event.recycle();
+      }
     }
     assertEquals(MainActivity.PHOTO, a.mode);
-    assertEquals("C01", a.applied().code);
-    CardStrip scroller = quick.cards.strip;
-    scroller.settling = true;
-    scroller.scrollTo(quick.cards.slot(10) * scroller.pitch, 0);
-    scroller.finishScroll();
-    assertEquals("H01", a.applied().code);
+    assertEquals("V03", a.applied().code);
+    quick.select(0);
+    assertEquals("V03", a.applied().code);
     a.busy = true;
     quick.step(1);
-    assertEquals("H01", a.applied().code);
+    a.selectEngine(Engine.H);
+    quick.drag(44, 22, true);
+    assertEquals("V03", a.applied().code);
+    assertEquals(0, a.applied().tone);
     a.busy = false;
     a.highRes = true;
     a.refresh();
     assertFalse(quick.open);
-    assertFalse(a.layout.engineButton.isShown());
     assertFalse(a.layout.palette.isShown());
     assertNull(a.applied());
     a.highRes = false;
     a.refresh();
-    assertEquals("H01", a.applied().code);
+    assertEquals("V03", a.applied().code);
     a.selectMode(MainActivity.VIDEO);
-    assertFalse(a.layout.engineButton.isShown());
     assertFalse(a.layout.palette.isShown());
   }
 
   @Test
-  public void paletteGroupShortcutAndAllLooks() throws Exception {
+  public void allGroupsAreIsolated() throws Exception {
     profile();
     QuickPalette quick = a.layout.quick;
-    quick.toggle();
-    quick.title.performClick();
-    AlertDialog dialog = ShadowAlertDialog.getLatestAlertDialog();
-    dialog.getListView().performItemClick(null, 2, 2);
-    assertEquals("H01", a.applied().code);
-    assertSame(Engine.GT, a.engine);
-    assertEquals(MainActivity.PHOTO, a.mode);
-    for (int i = 0; i < a.library.codes.length; i++) {
-      assertEquals(i, quick.cards.id(quick.cards.slot(i)));
-      quick.cards.codes[i + 1].performClick();
-      assertEquals(a.library.codes[i], a.applied().code);
-      assertEquals(i, a.readLook("normal", -1).id);
+    for (Engine e : Engine.values()) {
+      holdPhoto(e);
+      assertEquals(5, quick.cards.strip.getChildCount());
+      for (int i = 0; i < 5; i++) {
+        int expected = e.first() + i;
+        assertEquals(a.library.codes[expected], quick.cards.codes[i].getText().toString());
+        assertEquals(expected, a.applied().id);
+        quick.step(1);
+      }
+      assertEquals(e.first(), a.applied().id);
+      quick.step(-1);
+      assertEquals(e.first() + 4, a.applied().id);
+      quick.select(-1);
+      assertNull(a.applied());
+      quick.step(1);
+      assertEquals(e.first(), a.applied().id);
     }
-    assertEquals(25, a.library.codes.length);
-    quick.select(-1);
+  }
+
+  @Test
+  public void migrateMismatchedPalette() {
+    profile();
+    a.prefs.edit().putInt("engine", 3).putInt("normalId", 7).putInt("normalTone", 88).apply();
+    a.restoreProfile();
+    assertEquals(Engine.V, a.engine);
+    assertEquals("V01", a.applied().code);
+    assertEquals(0, a.applied().tone);
+    a.commitLook(a.library.get(19, 65, -15, 25));
+    a.selectEngine(Engine.GR);
+    assertEquals("R03", a.applied().code);
+    assertEquals(88, a.applied().tone);
+    a.selectEngine(Engine.V);
+    a.restoreProfile();
+    assertEquals("V05", a.applied().code);
+    assertEquals(65, a.applied().amount);
+    a.naturalBaseline();
+    a.restoreProfile();
+    assertEquals(Engine.GT, a.engine);
     assertNull(a.applied());
-    assertNull(a.readLook("normal", -1));
-    assertTrue(quick.open);
   }
 
   @Test
@@ -707,9 +722,11 @@ public class CameraTest {
   @Test
   public void palettePanel() throws Exception {
     profile();
+    a.selectEngine(Engine.V);
+    a.commitLook(null);
     PaletteDialog palette = new PaletteDialog(a);
     palette.open();
-    palette.codes[17].performClick();
+    palette.codes[1].performClick();
     assertEquals("V02", palette.draft().code);
     palette.sliders[0].setProgress(62);
     palette.sliders[1].setProgress(-23);
@@ -854,34 +871,71 @@ public class CameraTest {
   }
 
   @Test
-  public void renderingAndFilmAreIndependent() throws Exception {
+  public void detailedPickerMatchesEngine() {
     profile();
-    a.commitLook(a.library.get(12, 80, 0, 0));
-    for (Engine engine : Engine.values()) {
-      a.engine = engine;
-      a.refresh();
+    for (Engine e : Engine.values()) {
+      a.selectEngine(e);
       assertTrue(a.renderLook(a.applied()));
-      assertEquals("H03", a.applied().code);
-      assertTrue(a.layout.engineButton.getText().toString().contains(engine.label));
+      PaletteDialog palette = new PaletteDialog(a);
+      palette.open();
+      assertEquals(5, palette.codes.length);
+      palette.codes[1].performClick();
+      assertEquals(e.first() + 1, palette.draft().id);
+      palette.select((e.first() + 5) % 25);
+      assertEquals(e.first() + 1, palette.draft().id);
+      palette.sheet.dismiss();
+      assertEquals(e.first(), a.applied().id);
     }
-    a.engine = Engine.V;
-    PaletteDialog palette = new PaletteDialog(a);
-    palette.open();
-    palette.strip.settling = true;
-    palette.strip.measure(
-        View.MeasureSpec.makeMeasureSpec(600, View.MeasureSpec.EXACTLY),
-        View.MeasureSpec.makeMeasureSpec(220, View.MeasureSpec.EXACTLY));
-    palette.strip.layout(0, 0, 600, 220);
-    palette.strip.scrollTo(palette.strip.pitch * palette.cards.slot(16), 0);
-    palette.strip.finishScroll();
-    assertEquals("V02", palette.draft().code);
-    assertEquals(Engine.V, a.engine);
-    palette.sheet.dismiss();
-    assertEquals("H03", a.applied().code);
-    a.selectMode(MainActivity.VIDEO);
-    assertEquals(View.GONE, a.layout.engineButton.getVisibility());
+  }
+
+  @Test
+  public void snapshotsAcrossEnginesAndZoom() throws Exception {
+    profile();
+    holdPhoto(Engine.V);
+    QuickPalette quick = a.layout.quick;
+    for (int i = 0; i < 15; i++) {
+      Engine e = Engine.values()[i % 5];
+      a.selectEngine(e);
+      float zoom = new float[] {.6f, 1f, 3f}[i / 5];
+      a.setZoom(zoom);
+      quick.select(e.first() + i % 5);
+      quick.drag(i * 3, -i * 4, true);
+      Shot.Request before = new Shot.Request(a);
+      a.selectEngine(Engine.values()[(i + 1) % 5]);
+      assertEquals(e, before.engine);
+      assertEquals(zoom, before.zoom, .001);
+      assertTrue(before.engine.owns(before.look.id));
+      assertEquals(i * 3, before.look.tone);
+      assertEquals(-i * 4, before.look.chroma);
+      assertEquals(MainActivity.PHOTO, a.mode);
+    }
+  }
+
+  @Test
+  public void inlinePadAndOriginalStayInFamily() throws Exception {
+    profile();
+    holdPhoto(Engine.V);
+    QuickPalette quick = a.layout.quick;
+    quick.select(-1);
+    assertNull(a.applied());
+    render("inlineOriginal");
+    for (long start : new long[] {1000, 1200}) {
+      for (int action : new int[] {MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP}) {
+        MotionEvent event = MotionEvent.obtain(start, start + action * 35, action, 90, 60, 0);
+        quick.pad.dispatchTouchEvent(event);
+        event.recycle();
+      }
+      assertEquals("V01", a.applied().code);
+      if (start == 1000) assertTrue(a.applied().chroma < 0 && a.applied().tone > 0);
+    }
+    assertEquals(0, a.applied().tone);
+    assertEquals(0, a.applied().chroma);
+    a.selectMode(MainActivity.GR);
+    assertEquals(Engine.GR, a.engine);
+    assertEquals("R01", a.applied().code);
     a.selectMode(MainActivity.PHOTO);
     assertEquals(Engine.V, a.engine);
+    assertEquals("V01", a.applied().code);
   }
 
   @Test
@@ -892,7 +946,7 @@ public class CameraTest {
       assertTrue(Float.isFinite(a.zoom));
     }
     assertEquals(3f, a.zoom, .001f);
-    a.engine = Engine.H;
+    a.selectEngine(Engine.H);
     a.shoot();
     assertTrue(a.busy);
     Shot.Request r = a.request;
@@ -902,6 +956,7 @@ public class CameraTest {
     assertEquals(MainActivity.PHOTO, a.mode);
     assertSame(r, a.request);
     assertEquals(Engine.H, r.engine);
+    assertEquals("H01", r.look.code);
     assertEquals(3f, r.zoom, .001f);
     a.closeDevice();
     assertNull(a.request);

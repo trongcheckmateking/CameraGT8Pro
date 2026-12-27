@@ -97,6 +97,7 @@ final class Shot {
     final CameraCharacteristics main;
     final float zoom;
     final Engine engine;
+    final Look look;
     final Map<String, CameraCharacteristics> modules;
     final Light light;
     final boolean night, texture, xpan;
@@ -105,6 +106,7 @@ final class Shot {
 
     Request(MainActivity a) {
       engine = a.engine;
+      look = a.applied();
       main = a.cc;
       zoom = a.zoom;
       previous = a.lastStats;

@@ -23,6 +23,7 @@ final class PaletteDialog {
   final FilmCards cards;
 
   void select(int n) {
+    if (!a.engine.owns(n)) return;
     if (index != n) {
       sliders[0].setProgress(100);
       sliders[1].setProgress(0);
@@ -30,7 +31,6 @@ final class PaletteDialog {
     }
     index = n;
 
-    strip.center(cards.slot(index), true);
     update();
   }
 
@@ -39,7 +39,7 @@ final class PaletteDialog {
     library = a.library;
     paper = a.border;
     index = a.selection() == null ? -1 : a.selection().id;
-    cards = new FilmCards(a, false, this::select);
+    cards = new FilmCards(a, this::select);
     codes = cards.codes;
     sheet = new Dialog(a, android.R.style.Theme_Material_Dialog_NoActionBar);
     LinearLayout body = a.line(true);
@@ -48,9 +48,16 @@ final class PaletteDialog {
     body.addView(heading, a.lp(-1, 40, 0));
     strip = cards.strip;
     cards.refresh();
-    strip.center(cards.slot(index), false);
-    body.addView(strip, a.lp(-1, 108, 0));
-    pad = new ColorPad(this);
+    body.addView(strip, a.lp(-1, 74, 0));
+    pad =
+        new ColorPad(
+            a,
+            (tone, chroma, finish) -> {
+              if (index < 0) index = a.engine.first();
+              sliders[1].setProgress(tone);
+              sliders[2].setProgress(chroma);
+              update();
+            });
     body.addView(pad, a.lp(-1, 108, 0));
     Look last = a.selection();
     int[] value = {
@@ -102,7 +109,6 @@ final class PaletteDialog {
     clear.setOnClickListener(
         v -> {
           index = -1;
-          strip.center(cards.slot(-1), true);
           sliders[0].setProgress(100);
           sliders[1].setProgress(0);
           sliders[2].setProgress(0);
@@ -152,8 +158,7 @@ final class PaletteDialog {
   }
 
   void update() {
-    pad.setVisibility(index >= 0 ? View.VISIBLE : View.GONE);
-    pad.invalidate();
+    pad.setValues(sliders[1].getProgress(), sliders[2].getProgress());
     cards.mark(index);
     for (int i = 0; i < 3; i++) {
       sliders[i].setEnabled(index >= 0);

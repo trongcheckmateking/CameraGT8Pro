@@ -5,49 +5,46 @@ import static vn.netgt.camera.Glyph.*;
 import android.graphics.Color;
 import android.widget.TextView;
 
-/** The last five looks precede Original so swiping either way works from the start. */
+/** Reuse five card views, computing thumbnails only for the current engine. */
 final class FilmCards {
-  final TextView[] codes;
+  final TextView[] codes = new TextView[Engine.STYLES];
   final CardStrip strip;
   final MainActivity a;
-  final boolean compact;
   Engine rendered;
+  private int selected = -1;
 
-  FilmCards(MainActivity a, boolean compact, java.util.function.IntConsumer select) {
+  FilmCards(MainActivity a, java.util.function.IntConsumer select) {
     this.a = a;
-    this.compact = compact;
-    Look.Library library = a.library;
-    codes = new TextView[library.codes.length + 1];
-    strip = new CardStrip(a, codes.length, compact, slot -> select.accept(id(slot)));
-    for (int slot = 0; slot < codes.length; slot++) {
-      int n = id(slot);
-      TextView card = codes[n + 1] = a.label(n < 0 ? "Gốc" : library.codes[n], 12, INK);
-      card.setContentDescription(
-          n < 0
-              ? "Không phủ màu"
-              : library.groups[n / 5] + " " + library.codes[n] + " " + library.labels[n]);
-      card.setOnClickListener(v -> select.accept(n));
+    strip = new CardStrip(a, direction -> select.accept(a.engine.step(selected, direction)));
+    for (int i = 0; i < codes.length; i++) {
+      final int slot = i;
+      TextView card = codes[i] = a.label("", 11, INK);
+      card.setOnClickListener(v -> select.accept(a.engine.first() + slot));
       strip.add(card);
     }
   }
 
-  int id(int slot) {
-    return Math.floorMod(slot - 5, codes.length) - 1;
-  }
-
-  int slot(int id) {
-    return (id + 6) % codes.length;
-  }
-
   void refresh() {
     if (rendered == a.engine) return;
-    samples(a, codes, compact);
+    for (int i = 0; i < codes.length; i++) {
+      int id = a.engine.first() + i;
+      codes[i].setText(a.library.codes[id]);
+      codes[i].setContentDescription(
+          a.engine.label + " " + a.library.codes[id] + " " + a.library.labels[id]);
+    }
+    // A thumbnail allocation failure must not interrupt a capture session.
+    try {
+      samples(a, codes);
+    } catch (OutOfMemoryError pressure) {
+      for (TextView label : codes) label.setCompoundDrawables(null, null, null, null);
+    }
     rendered = a.engine;
   }
 
   void mark(int index) {
+    selected = index;
     for (int i = 0; i < codes.length; i++) {
-      boolean chosen = index == i - 1;
+      boolean chosen = index == a.engine.first() + i;
       TextView card = codes[i];
       if (card.isSelected() == chosen && card.getBackground() != null) continue;
       card.setSelected(chosen);
@@ -59,7 +56,7 @@ final class FilmCards {
     }
   }
 
-  // Sample the middle square once, and release the bitmap before showing the dialog.
+  // Sample the center once per opening or engine change.
   // A five-patch strip is available if the camera is still starting.
   static int[] samplePreview(MainActivity a) {
     if (!a.texture.isAvailable() || a.texture.getWidth() == 0 || a.texture.getHeight() == 0)
@@ -74,18 +71,18 @@ final class FilmCards {
       int[] pixels = new int[64 * 48];
       bmp.getPixels(pixels, 0, 64, (w - 64) / 2, (h - 48) / 2, 64, 48);
       return pixels;
-    } catch (RuntimeException ignored) {
+    } catch (RuntimeException | OutOfMemoryError ignored) {
       return null;
     } finally {
       if (bmp != null) bmp.recycle();
     }
   }
 
-  static void samples(MainActivity a, TextView[] codes, boolean compact) {
+  static void samples(MainActivity a, TextView[] codes) {
     int[] thumbnail = samplePreview(a);
     int[] base =
         thumbnail != null
-            ? thumbnail.clone()
+            ? thumbnail
             : new int[] {0xff25536a, 0xff8fc3cd, 0xffffebc5, 0xffc68457, 0xff513635};
     char[] rgb = new char[3];
     if (a.engine != Engine.GT)
@@ -96,18 +93,17 @@ final class FilmCards {
       }
     for (int n = 0; n < codes.length; n++) {
       int[] colors = base.clone();
-      if (n > 0)
-        for (int i = 0; i < colors.length; i++) {
-          int c = colors[i];
-          FilmCube.node(
-              rgb,
-              a.library.coefficients[n - 1],
-              0,
-              Color.red(c) / 255.,
-              Color.green(c) / 255.,
-              Color.blue(c) / 255.);
-          colors[i] = Color.rgb(rgb[0] / 257, rgb[1] / 257, rgb[2] / 257);
-        }
+      for (int i = 0; i < colors.length; i++) {
+        int c = colors[i];
+        FilmCube.node(
+            rgb,
+            a.library.coefficients[a.engine.first() + n],
+            0,
+            Color.red(c) / 255.,
+            Color.green(c) / 255.,
+            Color.blue(c) / 255.);
+        colors[i] = Color.rgb(rgb[0] / 257, rgb[1] / 257, rgb[2] / 257);
+      }
       android.graphics.drawable.Drawable sample;
       if (thumbnail != null) {
         android.graphics.Bitmap bmp =
@@ -118,10 +114,11 @@ final class FilmCards {
         sample =
             new android.graphics.drawable.GradientDrawable(
                 android.graphics.drawable.GradientDrawable.Orientation.LEFT_RIGHT, colors);
-      sample.setBounds(0, 0, a.dp(compact ? 60 : 80), a.dp(compact ? 45 : 60));
+      int width = Math.min(54, (a.getResources().getConfiguration().screenWidthDp - 24) / 5 - 10);
+      sample.setBounds(0, 0, a.dp(width), a.dp(40));
       codes[n].setCompoundDrawables(null, sample, null, null);
-      codes[n].setCompoundDrawablePadding(a.dp(compact ? 3 : 5));
-      codes[n].setPadding(0, a.dp(compact ? 3 : 5), 0, a.dp(compact ? 3 : 5));
+      codes[n].setCompoundDrawablePadding(a.dp(3));
+      codes[n].setPadding(0, a.dp(3), 0, a.dp(3));
     }
   }
 }

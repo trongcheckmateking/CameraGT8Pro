@@ -23,7 +23,7 @@
   gap: 10px;
   min-width: 0;
 }
-#colorPad {
+.tonePad {
   position: relative;
   height: 72px;
   border-radius: 10px;
@@ -34,7 +34,7 @@
     linear-gradient(#fffbea80, #0008),
     linear-gradient(90deg, #414246, #c1672b);
 }
-#colorPad i {
+.tonePad i {
   position: absolute;
   top: var(--y);
   left: var(--x);
@@ -270,7 +270,7 @@
   #editor .caption {
     margin-bottom: 6px;
   }
-  #colorPad {
+  .tonePad {
     height: 63px;
   }
   .toneControls,

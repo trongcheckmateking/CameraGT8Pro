@@ -24,6 +24,21 @@ enum Engine {
     return index >= 0 && index < values().length ? values()[index] : GT;
   }
 
+  static final int STYLES = 5;
+
+  int first() {
+    return ordinal() * STYLES;
+  }
+
+  boolean owns(int id) {
+    return id >= first() && id < first() + STYLES;
+  }
+
+  int step(int id, int direction) {
+    int slot = owns(id) ? id - first() : direction > 0 ? -1 : 0;
+    return first() + Math.floorMod(slot + direction, STYLES);
+  }
+
   static double unit(double v) {
     return Math.max(0, Math.min(1, v));
   }

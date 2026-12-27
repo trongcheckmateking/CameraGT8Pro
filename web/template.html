@@ -64,7 +64,7 @@ https://images.unsplash.com/photo-1542051841857-5f90071e7989
        <canvas id="scene"></canvas><canvas id="plain" hidden></canvas>
        <div class="guides" hidden></div><i id="reticle"></i>
       </div>
-      <button id="engine" title="Chọn cách xử lý ảnh" aria-label="Chọn cách xử lý ảnh" aria-haspopup="dialog">GT</button><div id="shade"></div><div id="lights"></div>
+      <div id="shade"></div><div id="lights"></div>
       <div id="hint" role="status" hidden></div>
       <div id="overlay"><button id="lookTag" hidden></button><button id="full" hidden aria-label="Ngắm toàn màn hình"><svg><use href="#i-full"/></svg></button></div>
       <div id="recording" hidden></div>
@@ -74,11 +74,18 @@ https://images.unsplash.com/photo-1542051841857-5f90071e7989
        <button id="looks" aria-label="Bảng màu" aria-controls="quick" aria-expanded="false"><svg><use href="#i-pal"/></svg><span>Màu</span></button></div>
       <section id="quick" aria-label="Chọn nhanh màu ảnh" hidden>
        <div class="quickHeader"><button id="quickOriginal">Gốc</button>
-        <button id="quickLabel" aria-live="polite" aria-haspopup="dialog"></button>
-        <button id="quickEdit" aria-label="Chỉnh sáng, độ đậm và khung ảnh">Chỉnh ›</button>
+        <strong id="quickLabel" aria-live="polite"></strong>
+        <button id="quickEdit" aria-label="Chỉnh sáng, độ đậm và khung ảnh">Thêm ›</button>
        </div>
        <div id="quickCards"></div>
-       <label class="quickStrength">Cường độ <input type="range" id="quickAmount" min="0" max="100" aria-label="Cường độ màu"><output id="quickValue"></output></label>
+       <div class="quickTones">
+        <div id="quickPad" class="tonePad" aria-label="Kéo ngang chỉnh độ đậm, dọc chỉnh độ sáng. Chạm đúp để đặt lại."><i></i></div>
+        <div class="quickMix">
+         <div class="quickReadings">Sáng <output id="quickTone"></output> Đậm <output id="quickChroma"></output></div>
+         <label for="quickAmount">Cường độ <output id="quickValue"></output></label>
+         <input type="range" id="quickAmount" min="0" max="100" aria-label="Cường độ màu">
+        </div>
+       </div>
       </section>
       <div id="rail"><div id="modes"></div></div>
      </div>
@@ -106,12 +113,12 @@ https://images.unsplash.com/photo-1542051841857-5f90071e7989
     <button id="previousLook" aria-label="Màu trước">‹</button><button id="nextLook" aria-label="Màu tiếp">›</button>
    </div>
    </div>
-   <div id="collections" role="group" aria-label="Đi tới nhóm màu" hidden></div>
+   <div id="styleInfo" hidden><b id="engineName"></b><span id="engineRange"></span><small id="engineDesc"></small></div>
    <div id="tune">
     <div class="caption"><b id="lookname"></b><span id="code">Gốc</span></div>
     <label for="amount" class="caption">Cường độ<output id="pct">100%</output></label>
     <input id="amount" aria-label="Cường độ" type="range" min="0" max="100" value="100">
-    <div class="toneControls"><div id="colorPad" aria-label="Kéo ngang đổi độ đậm, kéo dọc đổi độ sáng"><i></i></div>
+    <div class="toneControls"><div id="colorPad" class="tonePad" aria-label="Kéo ngang đổi độ đậm, kéo dọc đổi độ sáng"><i></i></div>
     <div class="fine"><div class="tweak"><label for="tone">Độ sáng</label><input id="tone" type="range" min="-100" max="100" value="0"><output id="toneval">0</output></div>
     <div class="tweak"><label for="chroma">Độ đậm</label><input id="chroma" type="range" min="-100" max="100" value="0"><output id="chromaval">0</output></div></div></div>
     <div id="borderBox"><div class="caption">Khung ảnh<span id="signature"></span></div>
@@ -119,7 +126,7 @@ https://images.unsplash.com/photo-1542051841857-5f90071e7989
    </div>
    <div id="samples"><div class="caption">Ảnh mô phỏng<button id="info" aria-label="Về ảnh và bảng màu"><svg><use href="#i-info"/></svg></button></div>
    <div id="samplelist"></div></div>
-   <p class="help">Chọn <b>Xử lý</b> ở đầu máy ảnh để đổi phong cách. Mở <b>Màu</b> rồi vuốt ngang trên ảnh để thử từng tông.</p>
+   <p class="help">Nhấn giữ <b>Ảnh</b> để chọn hãng. Mở <b>Màu</b> rồi vuốt ngang để đổi phong cách. Chạm đúp ô màu để đặt lại sáng và đậm.</p>
   </div>
   <div class="actions"><button id="ab" class="linebtn"><svg><use href="#i-compare"/></svg>Giữ xem gốc</button>
   <button class="black" id="copy"><svg><use href="#i-copy"/></svg>Sao chép mã</button></div>

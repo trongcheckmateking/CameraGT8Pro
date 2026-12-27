@@ -18,7 +18,8 @@ final class FilmPreview {
   private boolean unavailable;
   private Look last;
   private Engine lastEngine;
-  private final Layer rendering = new Layer(), color = new Layer();
+  // Retain at most the active five 33³ film atlases (about 702 KiB) and one engine.
+  private final Layer rendering = new Layer(1), color = new Layer(Engine.STYLES);
 
   boolean attach(TextureView texture, Look style, Engine engine) {
     boolean active = style != null && style.active();
@@ -29,7 +30,14 @@ final class FilmPreview {
       return true;
     }
     if (Build.VERSION.SDK_INT < 33 || unavailable) return false;
-    if (style == last && engine == lastEngine) return true;
+    if (engine == lastEngine
+        && (style == last
+            || style != null
+                && last != null
+                && style.id == last.id
+                && style.amount == last.amount
+                && style.tone == last.tone
+                && style.chroma == last.chroma)) return true;
     try {
       RenderEffect base = engine == Engine.GT ? null : rendering.effect(null, engine);
       RenderEffect film = active ? color.effect(style, null) : null;
@@ -49,25 +57,36 @@ final class FilmPreview {
   private static final class Layer {
     int cached = -1;
     RuntimeShader shader;
+    private final android.util.LruCache<Integer, BitmapShader> atlases;
+    private RenderEffect base;
+
+    Layer(int capacity) {
+      atlases = new android.util.LruCache<>(capacity);
+    }
 
     RenderEffect effect(Look style, Engine engine) {
       int id = style == null ? engine.ordinal() : style.id;
+      if (style == null && id == cached && base != null) return base;
       if (id != cached) {
-        int n = FilmCube.N;
-        int[] pixels = new int[n * n * n];
-        char[] t = (style == null ? FilmCube.render(engine) : new FilmCube(style.recipe)).data;
-        int k = 0;
-        for (int z = 0; z < n; z++)
-          for (int y = 0; y < n; y++)
-            for (int x = 0; x < n; x++) {
-              pixels[(y * n + z) * n + x] =
-                  Color.rgb((t[k] + 128) / 257, (t[k + 1] + 128) / 257, (t[k + 2] + 128) / 257);
-              k += 3;
-            }
-        Bitmap lut = Bitmap.createBitmap(pixels, n * n, n, Bitmap.Config.ARGB_8888);
+        BitmapShader sampler = atlases.get(id);
+        if (sampler == null) {
+          int n = FilmCube.N;
+          int[] pixels = new int[n * n * n];
+          char[] t = (style == null ? FilmCube.render(engine) : new FilmCube(style.recipe)).data;
+          int k = 0;
+          for (int z = 0; z < n; z++)
+            for (int y = 0; y < n; y++)
+              for (int x = 0; x < n; x++) {
+                pixels[(y * n + z) * n + x] =
+                    Color.rgb((t[k] + 128) / 257, (t[k + 1] + 128) / 257, (t[k + 2] + 128) / 257);
+                k += 3;
+              }
+          Bitmap lut = Bitmap.createBitmap(pixels, n * n, n, Bitmap.Config.ARGB_8888);
 
-        BitmapShader sampler = new BitmapShader(lut, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP);
-        sampler.setFilterMode(BitmapShader.FILTER_MODE_LINEAR);
+          sampler = new BitmapShader(lut, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP);
+          sampler.setFilterMode(BitmapShader.FILTER_MODE_LINEAR);
+          atlases.put(id, sampler);
+        }
         if (shader == null) shader = new RuntimeShader(SOURCE);
         shader.setInputShader("atlas", sampler);
 
@@ -77,7 +96,9 @@ final class FilmPreview {
       else
         shader.setFloatUniform(
             "adjust", style.amount * .01f, style.tone * 1.52f / 255f, style.chroma * .006f);
-      return RenderEffect.createRuntimeShaderEffect(shader, "frame");
+      RenderEffect result = RenderEffect.createRuntimeShaderEffect(shader, "frame");
+      if (style == null) base = result;
+      return result;
     }
   }
 }

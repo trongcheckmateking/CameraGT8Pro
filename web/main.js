@@ -33,11 +33,8 @@ const nav = [
   ["more", "Thêm", "更多"],
 ];
 const modeName = () => nav.find((x) => x[0] === mode)?.[cn ? 2 : 1] || "XPan";
-const init = () => ({ id: -1, bank: 0, amount: 100, tone: 0, chroma: 0 });
-let preXpan = null,
-  s = init(),
-  grLook = { ...init(), bank: 1, id: 5 },
-  lastLook = init(),
+const init = (bank = 0, id = -1) => ({ id, bank, amount: 100, tone: 0, chroma: 0 });
+let s = init(),
   mode = "photo",
   sc = 0,
   front = false,
@@ -150,7 +147,6 @@ function editor(on, sample = false) {
   $("screen").inert = ed();
   $("open-editor").setAttribute("aria-expanded", String(ed()));
   q(".edit-scroll").scrollTop = 0;
-  if (on) requestAnimationFrame(() => alignCard());
   fit();
   requestAnimationFrame(fit);
 }
@@ -231,8 +227,8 @@ function tile(i) {
 function swatches() {
   const wrap = $("swatches");
   if (!source) return;
+  const order = styleIds();
   if (wrap.childElementCount === order.length && wrap.dataset.generation === sourceNo + "/" + engine) {
-    alignCard();
     return;
   }
   wrap.dataset.generation = sourceNo + "/" + engine;
@@ -254,26 +250,22 @@ function swatches() {
     b.prepend(img);
     active(b, id === s.id);
   }
-  alignCard();
 }
 function pick(id) {
+  if (id !== -1 && !styleIds().includes(id)) return;
   if (id !== s.id || id < 0) {
     s.amount = 100;
     s.tone = 0;
     s.chroma = 0;
   }
   s.id = id;
-  s.bank = id < 0 ? 0 : Math.floor(id / 5);
+  s.bank = engine;
   sync();
-  alignCard(true);
   paint();
 }
 function sync() {
   studioSync();
-  $("engine").textContent = (mode === "xpan" ? "" : "Xử lý  ·  ") + engines[engine][0];
   syncQuick();
-  $("engine").setAttribute("aria-label", "Xử lý ảnh · " + engines[engine][0]);
-  show($("engine"), mode !== "video" && mode !== "high");
   $("lookname").textContent = name();
   $("code").textContent = s.id < 0 ? "Gốc" : groups[Math.floor(s.id / 5)] + " · " + key();
   all("#swatches button").forEach((b) => active(b, Number(b.dataset.look) === s.id));
@@ -287,16 +279,15 @@ function sync() {
     $(id).style.setProperty("--pos", (id === "amount" ? s[id] : 50 + s[id] / 2) + "%");
   }
   const on = (s.id >= 0 && s.amount > 0) || s.tone || s.chroma;
-  $("lookTag").textContent = s.id >= 0 ? key() + " · " + name() : "Tuỳ chỉnh";
+  $("lookTag").textContent = engines[engine][0] + " · " + (s.id >= 0 ? key() : "Gốc");
   show($("lookTag"), !!on && mode !== "gr");
   $("looks").classList.toggle("active", !!on);
   if (mode === "gr") $("flip").innerHTML = '<span class="grlook">' + (s.id === 5 ? "Std" : key()) + "</span>";
 }
 for (let id of ["amount", "tone", "chroma"]) {
   $(id).oninput = (e) => {
-    if (s.id < 0 && id !== "amount") {
+    if (s.id < 0) {
       s.id = s.bank * 5;
-      alignCard(true);
     }
     s[id] = Number(e.target.value);
     sync();
@@ -476,6 +467,7 @@ function tabs() {
     const b = button($("modes"), cn ? zh : vi, () => change(key), { "data-mode": key });
     b.disabled = busy();
     active(b, key === mode);
+    if (key === "photo") bindPhotoHold(b);
   }
   center();
 }
@@ -489,28 +481,13 @@ function change(k) {
   show($("hint"), false);
   show($("evbox"), false);
   $("screen").classList.remove("clean");
-  if (mode === "xpan" && preXpan) {
-    panLook = { ...s };
-    s = preXpan;
-    preXpan = null;
-  }
-  if (mode === "gr") {
-    grLook = { ...s };
-    s = { ...lastLook };
-  }
-  if (k === "gr") {
-    lastLook = { ...s };
-    s = { ...grLook };
-  }
+  saveProfile();
   lastTime = -1000;
   mode = k;
+  restoreProfile();
   ex = 0;
   zoom = k === "people" ? 2 : k === "gr" ? 28 : 1;
   if (["gr", "high", "xpan", "land"].includes(k)) front = false;
-  if (k === "xpan") {
-    preXpan = { ...s };
-    s = { ...panLook };
-  }
   if (!pinned) load(front || mode === "people" ? 1 : mode === "night" ? 2 : 0);
   swatches();
   render();
@@ -531,10 +508,8 @@ listen("evreset", () => {
   tools();
 });
 function tools() {
-  const w = $("tools"),
-    selector = $("engine");
+  const w = $("tools");
   w.replaceChildren();
-  if (["high", "video", "xpan"].includes(mode)) $("finder").prepend(selector);
   const act = (k, title, html, f, on = false) => {
     const b = button(
       w,
@@ -588,7 +563,6 @@ function tools() {
       raw,
     );
   ev();
-  if (mode !== "video" && mode !== "xpan") w.append(selector);
   if (mode === "gr")
     act(
       "snap",
@@ -686,6 +660,7 @@ function more() {
 }
 function settings() {
   pop("Tùy chọn");
+  if (!["video", "high"].includes(mode)) line("Xử lý ảnh", engines[engine][0] + "  ›", enginePicker);
   if (!["video", "high"].includes(mode))
     line("Bảng màu", key() + "  ›", () => {
       close();
@@ -945,6 +920,7 @@ $("rail").onpointerdown = (e) => {
   cancelTap = false;
 };
 $("rail").onpointerup = (e) => {
+  if (!$("popup").hidden) return;
   if (Math.abs(e.clientX - railDrag) > 36) {
     cancelTap = true;
     shift(e.clientX > railDrag ? -1 : 1);
@@ -995,11 +971,11 @@ function reset() {
   clearInterval(count);
   count = video = 0;
   paper = 0;
-  preXpan = null;
-  panLook = { ...init(), id: 10, bank: 2 };
+  profiles.clear();
+  selections.clear();
+  engine = 0;
   s = init();
-  grLook = { ...init(), id: 5, bank: 1 };
-  lastLook = init();
+  tiles.clear();
   mode = "photo";
   pinned = front = cn = grid = live = sport = pro = raw = false;
   flash = delay = ex = ratio = snap = 0;
@@ -1019,7 +995,7 @@ function reset() {
   render();
 }
 listen("reset", () => {
-  s = init();
+  s = init(engine);
   sync();
   swatches();
   paint();
@@ -1049,7 +1025,12 @@ const query = new URLSearchParams(location.search);
 if (query.get("mode") === "xpan") change("xpan");
 if (query.get("mode") === "gr") change("gr");
 const selectedEngine = Number(query.get("engine"));
-if (Number.isInteger(selectedEngine) && selectedEngine > 0 && selectedEngine < engines.length)
+if (
+  query.has("engine") &&
+  Number.isInteger(selectedEngine) &&
+  selectedEngine >= 0 &&
+  selectedEngine < engines.length
+)
   chooseEngine(selectedEngine);
 const selectedLook = styles.findIndex((r) => r[0] === query.get("look"));
 if (selectedLook >= 0) pick(selectedLook);

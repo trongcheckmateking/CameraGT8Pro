@@ -12,7 +12,7 @@ final class CameraUi {
   final MainActivity a;
   final int[] order = {NIGHT, VIDEO, PHOTO, PEOPLE, GR, XPAN, PRO};
   LinearLayout controls, bar, dock, rail;
-  TextView fire, paper, engineButton;
+  TextView fire, paper;
 
   void orientation(boolean pan) {
     a.setRequestedOrientation(
@@ -90,16 +90,10 @@ final class CameraUi {
     a.camName.setAutoSizeTextTypeUniformWithConfiguration(
         10, 13, 1, android.util.TypedValue.COMPLEX_UNIT_SP);
     a.camName.setEllipsize(android.text.TextUtils.TruncateAt.END);
-    engineButton = a.chip("", LIME, 0xff2a261c);
-    engineButton.setSingleLine();
-    engineButton.setAutoSizeTextTypeUniformWithConfiguration(
-        10, 14, 1, android.util.TypedValue.COMPLEX_UNIT_SP);
-    engineButton.setOnClickListener(v -> a.chooseEngine());
     a.camName.setOnClickListener(v -> a.chooseCamera());
     a.tune = new Glyph(a, MENU, "Tùy chỉnh");
     a.tune.setOnClickListener(v -> a.options());
-    for (View v : new View[] {lamp, exposureButton, engineButton, a.grid, a.tune})
-      bar.addView(v, v == engineButton ? a.lp(0, 44, 3.4f) : a.lp(0, 54, 1));
+    for (View v : new View[] {lamp, exposureButton, a.grid, a.tune}) bar.addView(v, a.lp(0, 54, 1));
     root.addView(bar, a.lp(-1, 68, 0));
     a.stage =
         new FrameLayout(a) {
@@ -178,7 +172,7 @@ final class CameraUi {
     colorPosition.bottomMargin = a.dp(16);
     a.stage.addView(palette, colorPosition);
     quick = new QuickPalette(a);
-    a.stage.addView(quick.tray, a.overlay(-1, QuickPalette.HEIGHT, Gravity.BOTTOM, 0));
+    a.stage.addView(quick.tray, a.overlay(-1, quick.height, Gravity.BOTTOM, 0));
     controls = a.line(false);
     controls.setPadding(a.dp(14), 0, a.dp(12), 0);
     a.hud = a.label("ISO —", 12, INK);
@@ -230,7 +224,21 @@ final class CameraUi {
     tabs.setPadding(half, 0, half, 0);
     for (int k : order) {
       TextView t = a.tabs[k] = a.label(MODES[k], 14, INK);
-      t.setOnClickListener(v -> a.selectMode(k));
+      t.setOnClickListener(
+          v -> {
+            if (k == PHOTO && a.mode == PHOTO && a.canColor())
+              a.say("Nhấn giữ Ảnh để đổi cách xử lý");
+            else a.selectMode(k);
+          });
+      if (k == PHOTO)
+        t.setOnLongClickListener(
+            v -> {
+              if (a.blocked()) return true;
+              if (a.mode != PHOTO) a.selectMode(PHOTO);
+              if (a.canColor()) a.chooseEngine();
+              else a.say("Chọn JPEG thường để dùng màu");
+              return true;
+            });
       t.setMinWidth(a.dp(66));
       t.setPadding(a.dp(8), 0, a.dp(8), 0);
       tabs.addView(t, a.lp(-2, 48, 0));
@@ -243,7 +251,6 @@ final class CameraUi {
           strip.post(this::center);
         });
     root.addView(strip, a.lp(-1, 50, 0));
-    root.addView(quick.level, a.lp(-1, 50, 0));
     dock = a.line(false);
     a.album = new Glyph(a, OPEN, "Mở ảnh hoặc video vừa lưu");
     a.album.setOnClickListener(v -> a.openLast());
@@ -287,7 +294,7 @@ final class CameraUi {
       return;
     }
     for (View v : new View[] {bar, dock}) v.setVisibility(pan ? View.GONE : View.VISIBLE);
-    strip.setVisibility(pan || quick.open ? View.GONE : View.VISIBLE);
+    strip.setVisibility(pan ? View.GONE : View.VISIBLE);
     rail.setVisibility(pan ? View.VISIBLE : View.GONE);
     fire.setAlpha(a.ready && !a.busy ? 1 : .45f);
     paper.setText(a.border == 0 ? "Khung" : FilmPrint.PAPERS[a.border]);
@@ -298,24 +305,15 @@ final class CameraUi {
     a.reportButton.setVisibility(!pan && expanded ? View.VISIBLE : View.GONE);
     boolean available = a.canColor();
     a.camName.setVisibility(pan || expanded ? View.GONE : View.VISIBLE);
-    if (pan && engineButton.getParent() == bar) {
-      bar.removeView(engineButton);
-      a.stage.addView(engineButton, a.overlay(144, 40, Gravity.TOP | Gravity.END, 10));
-    } else if (!pan && engineButton.getParent() == a.stage) {
-      a.stage.removeView(engineButton);
-      bar.addView(engineButton, 2, a.lp(0, 44, 3.4f));
-    }
-    engineButton.setVisibility(available ? View.VISIBLE : View.GONE);
-    engineButton.setText((pan ? "" : "Xử lý  ·  ") + a.engine.label + "  ⌄");
-    engineButton.setContentDescription("Chọn xử lý ảnh, hiện tại " + a.engine.label);
-    engineButton.setEnabled(!a.blocked());
+    a.tabs[PHOTO].setContentDescription("Ảnh, nhấn giữ để chọn xử lý ảnh");
+    a.tabs[PHOTO].setText(a.mode == PHOTO && available ? "Ảnh  ⌃" : "Ảnh");
     palette.setVisibility(available ? View.VISIBLE : View.GONE);
     Look look = a.applied();
     palette.setSelected(look != null);
     palette.setTextColor(quick.open || look != null ? LIME : INK);
     palette.setContentDescription(quick.open ? "Đóng bảng màu" : "Mở bảng màu");
     quick.sync(a.renderLook(look));
-    if (look != null) a.quality.setText(look.code + " · " + look.name);
+    if (look != null) a.quality.setText(a.engine.label + " · " + look.code);
     if (pan) {
       a.quality.setText(
           "XPan     /     65:24      ·      "

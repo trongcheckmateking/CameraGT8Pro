@@ -20,7 +20,9 @@ final class Look {
       }
       JSONObject doc = new JSONObject(new String(stream.toByteArray(), StandardCharsets.UTF_8));
       JSONArray family = doc.getJSONArray("groups"), styles = doc.getJSONArray("styles");
-      if (styles.length() != family.length() * 5) throw new IOException("Incomplete styles");
+      if (family.length() != Engine.values().length
+          || styles.length() != family.length() * Engine.STYLES)
+        throw new IOException("Incomplete styles");
       groups = new String[family.length()];
       for (int i = 0; i < groups.length; i++) groups[i] = family.getString(i);
       labels = new String[styles.length()];

@@ -2,12 +2,13 @@
 
 Xem [hiệu chỉnh từ ảnh review và kiểm thử 0.4.0](calibration.md).
 
-## Màn hình Ảnh từ 0.5.0
+## Màn hình Ảnh từ 0.6.0
 
-- Thanh công cụ của màn hình dọc chứa nút **Xử lý**. XPan dùng lại chính nút đó khi màn hình chuyển ngang. Chỉ hiện xử lý và bảng màu khi `canColor()` cho phép.
-- `QuickPalette` phủ dải thẻ lên phần dưới khung ngắm. Thanh cường độ chiếm đúng chiều cao của thanh chế độ. Mở khay không thay đổi kích thước TextureView và không yêu cầu phiên Camera2 mới. Khi kéo thanh, app cập nhật bản xem trước và lưu thông số khi thả tay.
-- Hai bộ chọn trên Android dùng chung `FilmCards`. Vị trí thẻ và ID màu lưu trong thiết lập là hai giá trị riêng. Đặt năm thẻ cuối trước Gốc để có thể vuốt trái hoặc phải ngay từ đầu. Bản web di chuyển cùng một dải thẻ vào khung ngắm khi mở Màu.
-- Kiểm tra trên máy bằng cách chọn **vivo ZEISS**, **H02**, cường độ 65%. Đổi xử lý sang **GT** và xác nhận còn **H02** ở 65%. Mở **Chỉnh**, kéo lưới, chạm đúp và xác nhận độ sáng, độ đậm trở về 0. Chụp thử khi dải màu mở, đóng rồi mở lại ứng dụng. So sánh với ảnh chụp qua **GT + Gốc**.
+- Nhấn giữ **Ảnh** để mở bộ chọn xử lý. Thao tác chạm thông thường vẫn chọn chế độ. Chỉ thay đổi cách xử lý khi `canColor()` cho phép và máy không bận. Trình mô phỏng chặn cú bấm tổng hợp do trình duyệt phát sau một lần nhấn giữ trên màn hình cảm ứng.
+- `Engine.first()`, `owns()` và `step()` quy định năm tông được phép. Thứ tự nhóm trong `presets.json` phải khớp thứ tự `GT, GR, H, V, L`. Khi đọc thiết lập cũ, chỉ dùng màu thuộc đúng nhóm. Mỗi hãng có một bộ thông số lưu riêng cho Ảnh, RICOH GR và XPan. Đổi hãng trong cùng chế độ không cần khởi tạo lại phiên Camera2.
+- `QuickPalette` và `PaletteDialog` dùng chung `FilmCards` và `ColorPad`. Khay chỉ dựng năm thẻ. Lưới chấm cập nhật xem trước khi kéo và lưu khi thả. Khay giữ nguyên kích thước TextureView. `FilmPreview` giữ tối đa năm bảng màu xem trước và một bảng xử lý nền. Mỗi bảng 33³ điểm RGBA 8 bit chiếm khoảng 140 KiB dữ liệu điểm ảnh, chưa tính bộ nhớ của trình điều khiển.
+- `Shot.Request` ghi lại cả cách xử lý và tông màu cùng mức zoom khi gửi yêu cầu chụp. Luồng lưu JPEG đọc cùng dữ liệu này sau khi nhận ảnh. Dữ liệu của từng ống kính, ISO và thời gian phơi vẫn phụ thuộc thông tin Camera2 hoặc EXIF.
+- Kiểm tra trên máy bằng cách chọn **vivo ZEISS**, **V02** ở 65%, sau đó đổi sang **Leica** và trở lại vivo. Xác nhận V02 vẫn ở 65%. Vuốt từ V05 sang V01. Thử chạm đúp lưới và chụp khi bảng màu còn mở ở 0,6×, 1× và 3×. So với **GT + Gốc** và ghi nhận camera vật lý thực tế, thời gian lưu và nhiệt độ.
 
 ## Mốc ảnh tự nhiên
 

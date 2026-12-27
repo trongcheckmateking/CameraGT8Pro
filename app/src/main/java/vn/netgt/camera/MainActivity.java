@@ -85,7 +85,6 @@ public final class MainActivity extends Activity implements TextureView.SurfaceT
   int border;
   int lastGr;
   long lastGrTap = -1000;
-  Look panStyle;
   final Handler ui = new Handler(Looper.getMainLooper());
   final ExecutorService io = Executors.newSingleThreadExecutor();
   final ExecutorService diagnostics = Executors.newSingleThreadExecutor();
@@ -218,7 +217,7 @@ public final class MainActivity extends Activity implements TextureView.SurfaceT
   final CameraUi layout = new CameraUi(this);
   final FilmPreview previewEffect = new FilmPreview();
   Look.Library library;
-  Look chosen, grStyle;
+  Look chosen;
   Engine engine = Engine.GT;
 
   void chooseEngine() {
@@ -249,9 +248,8 @@ public final class MainActivity extends Activity implements TextureView.SurfaceT
             engine.ordinal(),
             (dialog, n) -> {
               if (!blocked() && canColor()) {
-                engine = engines[n];
-                prefs.edit().putInt("engine", n).apply();
-                refresh();
+                selectEngine(engines[n]);
+                if (mode == PHOTO && !layout.quick.open) layout.quick.toggle();
               }
               dialog.dismiss();
             })
@@ -260,12 +258,9 @@ public final class MainActivity extends Activity implements TextureView.SurfaceT
   }
 
   void makeUI() {
-    engine = Engine.at(prefs.getInt("engine", 0));
     try {
       library = new Look.Library(this);
-      chosen = readLook("normal", -1);
-      grStyle = readLook("gr", 5);
-      panStyle = readLook("pan", 10);
+      restoreProfile();
       border = Math.min(FilmPrint.PAPERS.length - 1, Math.max(0, prefs.getInt("border", 0)));
       detail = prefs.getBoolean("detail", false);
       adapt = Optics.Light.values()[Math.max(0, Math.min(3, prefs.getInt("adapt", 0)))];
@@ -285,17 +280,53 @@ public final class MainActivity extends Activity implements TextureView.SurfaceT
         prefs.getInt(key + "Chroma", 0));
   }
 
+  private String profileKey() {
+    return mode == GR ? "gr" : mode == XPAN ? "pan" : "normal";
+  }
+
+  private String colorKey() {
+    return profileKey() + "." + engine.name() + ".";
+  }
+
+  // A legacy 0.5 selection is usable only if its style belongs to this engine.
+  private Look savedStyle(boolean entering) {
+    String key = colorKey();
+    if (!prefs.contains(key + "Id")) key = profileKey();
+    Look saved = readLook(key, -1);
+    if (saved != null && engine.owns(saved.id)) return saved;
+    if (!entering && saved == null && (engine == Engine.GT || prefs.contains(colorKey() + "Id")))
+      return null;
+    return library.get(engine.first(), 100, 0, 0);
+  }
+
+  void restoreProfile() {
+    if (library == null) return;
+    int baseline =
+        mode == GR
+            ? Engine.GR.ordinal()
+            : mode == XPAN ? Engine.H.ordinal() : prefs.getInt("engine", 0);
+    engine = Engine.at(prefs.getInt(profileKey() + ".engine", baseline));
+    chosen = savedStyle(false);
+  }
+
+  void selectEngine(Engine next) {
+    if (!canColor() || blocked()) return;
+    if (engine == next && chosen != null) return;
+    engine = next;
+    commitLook(savedStyle(true));
+  }
+
   void stageLook(Look next) {
-    if (mode == XPAN) panStyle = next;
-    else if (mode == GR) grStyle = next;
-    else chosen = next;
+    if (next == null || engine.owns(next.id)) chosen = next;
   }
 
   void commitLook(Look next) {
+    if (next != null && !engine.owns(next.id)) return;
     stageLook(next);
-    String key = mode == GR ? "gr" : mode == XPAN ? "pan" : "normal";
+    String key = colorKey();
     prefs
         .edit()
+        .putInt(profileKey() + ".engine", engine.ordinal())
         .putInt(key + "Id", next == null ? -1 : next.id)
         .putInt(key + "Mix", next == null ? 100 : next.amount)
         .putInt(key + "Tone", next == null ? 0 : next.tone)
@@ -309,7 +340,7 @@ public final class MainActivity extends Activity implements TextureView.SurfaceT
   }
 
   Look selection() {
-    return mode == XPAN ? panStyle : mode == GR ? grStyle : chosen;
+    return chosen;
   }
 
   Look applied() {
@@ -340,7 +371,7 @@ public final class MainActivity extends Activity implements TextureView.SurfaceT
     torch = false;
     chosen = null;
     engine = Engine.GT;
-    prefs.edit().putInt("engine", 0).apply();
+    prefs.edit().putInt("normal.engine", 0).putInt(colorKey() + "Id", -1).apply();
     adapt = Optics.Light.AUTO;
     detail = false;
     border = 0;
@@ -728,6 +759,7 @@ public final class MainActivity extends Activity implements TextureView.SurfaceT
     stopVendor();
     int before = mode;
     mode = pos;
+    if (before == GR || before == XPAN || mode == GR || mode == XPAN) restoreProfile();
     if (before == XPAN || pos == XPAN) layout.orientation(pos == XPAN);
     if (pos == XPAN) {
       highRes = false;
@@ -1147,6 +1179,7 @@ public final class MainActivity extends Activity implements TextureView.SurfaceT
             });
     } else if (mode == NIGHT)
       option(check(nightTimer) + "Hẹn 2 giây để giảm rung", () -> nightTimer = !nightTimer);
+    if (canColor()) option("Xử lý ảnh · " + engine.label, this::chooseEngine);
     if (canColor())
       option("Bảng màu · " + (applied() == null ? "Gốc" : applied().name), this::showLooks);
     if (canColor() && mode != PHOTO && mode != PEOPLE)
@@ -2062,8 +2095,8 @@ public final class MainActivity extends Activity implements TextureView.SurfaceT
       waiting = false;
       int ticket = captureIndex;
       banner("Đang lưu…");
-      final Look look = applied();
       final Shot.Request shot = request;
+      final Look look = shot == null ? null : shot.look;
       request = null;
       boolean edit = process(), portrait = mode == PEOPLE, both = keepBoth;
       io.execute(

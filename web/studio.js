@@ -2,8 +2,7 @@
 const papers = ["Tắt", "Trắng", "Đen", "Kem", "Theo ảnh"];
 const badges = ["NÉT GT", "RICOH GR", "HASSELBLAD", "ZEISS", "LEICA"];
 const inks = ["#927647", "#ba7700", "#ce6418", "#104bb4", "#b83136"];
-let paper = 0,
-  panLook;
+let paper = 0;
 function family() {
   return s.id < 0 || !(s.amount || s.tone || s.chroma) ? 0 : Math.floor(s.id / 5);
 }
@@ -28,8 +27,10 @@ function fitPan() {
   v.style.height = height + "px";
 }
 function studioSync() {
-  $("colorPad").style.setProperty("--x", 50 + s.chroma / 2 + "%");
-  $("colorPad").style.setProperty("--y", 50 - s.tone / 2 + "%");
+  for (const pad of all(".tonePad")) {
+    pad.style.setProperty("--x", 50 + s.chroma / 2 + "%");
+    pad.style.setProperty("--y", 50 - s.tone / 2 + "%");
+  }
   $("stock").textContent = s.id < 0 ? "Gốc" : key() + "   /   " + name();
   $("panToggle").textContent = mode === "xpan" ? "Ảnh" : "XPan";
   $("panFrame").textContent = paper ? papers[paper] : "Khung";
@@ -56,13 +57,12 @@ function setupStudio() {
       studioSync();
     }),
   );
-  const pad = $("colorPad");
+  for (const pad of all(".tonePad")) setupPad(pad);
+}
+function setupPad(pad) {
   function choose(e) {
     const rect = pad.getBoundingClientRect();
-    if (s.id < 0) {
-      s.id = s.bank * 5;
-      alignCard(true);
-    }
+    if (s.id < 0) s.id = engine * 5;
     s.chroma = clamp(Math.round(((e.clientX - rect.left) / rect.width) * 200) - 100, -100, 100);
     if (Math.abs(s.chroma) < 5) s.chroma = 0;
     s.tone = clamp(100 - Math.round(((e.clientY - rect.top) / rect.height) * 200), -100, 100);
@@ -72,6 +72,7 @@ function setupStudio() {
   }
   let lastTap, start;
   pad.onpointerup = (e) => {
+    if (!e.isPrimary || !start) return;
     if (Math.hypot(start.x - e.clientX, start.y - e.clientY) > 10) {
       lastTap = null;
       return;
@@ -88,6 +89,7 @@ function setupStudio() {
     } else lastTap = { time: e.timeStamp, x: e.clientX, y: e.clientY };
   };
   pad.onpointerdown = (e) => {
+    if (!e.isPrimary) return;
     start = { x: e.clientX, y: e.clientY };
     pad.setPointerCapture(e.pointerId);
     choose(e);

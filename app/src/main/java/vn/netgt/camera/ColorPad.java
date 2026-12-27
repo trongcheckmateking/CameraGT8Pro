@@ -5,18 +5,41 @@ import android.view.*;
 
 /** Drag sideways for chroma and vertically for brightness. Sliders allow fine adjustment. */
 final class ColorPad extends View {
-  final PaletteDialog sheet;
+  interface Listener {
+    void update(int tone, int chroma, boolean finish);
+  }
+
+  final Listener listener;
+  private int brightness, saturation;
+
+  void setValues(int tone, int chroma) {
+    brightness = tone;
+    saturation = chroma;
+    invalidate();
+  }
+
   final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
   final int pad;
+  private Shader horizontal, vertical;
   private long lastTap = -1000;
   private float downX, downY, tapX, tapY;
   private boolean tapped;
 
-  ColorPad(PaletteDialog sheet) {
-    super(sheet.a);
-    this.sheet = sheet;
-    pad = sheet.a.dp(12);
+  ColorPad(MainActivity a, Listener listener) {
+    super(a);
+    this.listener = listener;
+    pad = a.dp(9);
     setContentDescription("Kéo ngang đổi độ đậm, kéo lên xuống đổi sáng");
+  }
+
+  @Override
+  protected void onSizeChanged(int w, int h, int oldW, int oldH) {
+    horizontal =
+        new LinearGradient(
+            0, 0, Math.max(1, w - 2 * pad), 0, 0xff414246, 0xffb46c41, Shader.TileMode.CLAMP);
+    vertical =
+        new LinearGradient(
+            0, 0, 0, Math.max(1, h - 2 * pad), 0x70fffbea, 0xa8000000, Shader.TileMode.CLAMP);
   }
 
   @Override
@@ -24,9 +47,9 @@ final class ColorPad extends View {
     float w = getWidth() - pad * 2, h = getHeight() - pad * 2;
     if (w < 1 || h < 1) return;
     c.translate(pad, pad);
-    paint.setShader(new LinearGradient(0, 0, w, 0, 0xff414246, 0xffb46c41, Shader.TileMode.CLAMP));
+    paint.setShader(horizontal);
     c.drawRoundRect(0, 0, w, h, pad, pad, paint);
-    paint.setShader(new LinearGradient(0, 0, 0, h, 0x70fffbea, 0xa8000000, Shader.TileMode.CLAMP));
+    paint.setShader(vertical);
     c.drawRoundRect(0, 0, w, h, pad, pad, paint);
     paint.setShader(null);
     for (int i = 1; i < 24; i++)
@@ -34,12 +57,16 @@ final class ColorPad extends View {
         paint.setColor(i == 12 || j == 5 ? 0xafffffff : 0x5affffff);
         c.drawCircle(i * w / 24, j * h / 10, pad * .09f, paint);
       }
-    float x = w * (100 + sheet.sliders[2].getProgress()) / 200f;
-    float y = h * (100 - sheet.sliders[1].getProgress()) / 200f;
+    float x = w * (100 + saturation) / 200f;
+    float y = h * (100 - brightness) / 200f;
     paint.setColor(Color.WHITE);
     c.drawCircle(x, y, pad * .74f, paint);
     paint.setColor(0xff1b1a19);
     c.drawCircle(x, y, pad * .44f, paint);
+  }
+
+  private int clamp(int n) {
+    return Math.abs(n) < 5 ? 0 : Math.min(100, Math.max(-100, n));
   }
 
   @Override
@@ -49,7 +76,13 @@ final class ColorPad extends View {
     if (action == MotionEvent.ACTION_DOWN) getParent().requestDisallowInterceptTouchEvent(true);
     if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL)
       getParent().requestDisallowInterceptTouchEvent(false);
-    if (action == MotionEvent.ACTION_CANCEL) return true;
+    if (action == MotionEvent.ACTION_CANCEL) {
+      listener.update(brightness, saturation, true);
+      return true;
+    }
+    if (action != MotionEvent.ACTION_DOWN
+        && action != MotionEvent.ACTION_UP
+        && action != MotionEvent.ACTION_MOVE) return true;
     if (action == MotionEvent.ACTION_DOWN) {
       downX = event.getX();
       downY = event.getY();
@@ -75,9 +108,8 @@ final class ColorPad extends View {
         tapY = event.getY();
       }
     }
-    sheet.sliders[1].setProgress(Math.abs(tone) < 5 ? 0 : tone);
-    sheet.sliders[2].setProgress(Math.abs(color) < 5 ? 0 : color);
-    sheet.update();
+    setValues(clamp(tone), clamp(color));
+    listener.update(brightness, saturation, action == MotionEvent.ACTION_UP);
     return true;
   }
 }

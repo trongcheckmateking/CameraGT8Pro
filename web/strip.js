@@ -22,157 +22,162 @@ function basePixels(from) {
   }
   return inputs.get(from);
 }
+// Profiles are session-local in the simulator. Dedicated modes have their own defaults.
+const profiles = new Map(),
+  selections = new Map();
+const profileName = () => (["gr", "xpan"].includes(mode) ? mode : "photo");
+const styleIds = () => Array.from({ length: 5 }, (_, i) => engine * 5 + i);
+function saveProfile() {
+  profiles.set(profileName(), engine);
+  selections.set(profileName() + "/" + engine, { ...s });
+}
+function restoreProfile() {
+  const next = profiles.get(profileName()) ?? (mode === "gr" ? 1 : mode === "xpan" ? 2 : 0);
+  if (next !== engine) tiles.clear();
+  engine = next;
+  s = { ...(selections.get(profileName() + "/" + engine) ?? init(engine, engine === 0 ? -1 : engine * 5)) };
+}
 function chooseEngine(n) {
-  engine = n;
-  tiles.clear();
-  sync();
+  if (busy() || !engines[n]) return;
+  saveProfile();
+  profiles.set(profileName(), n);
+  restoreProfile();
+  if (s.id < 0) s = init(engine, engine * 5);
   swatches();
+  sync();
   paint();
 }
 function enginePicker() {
-  if (busy()) return;
+  if (busy() || ["video", "high"].includes(mode)) return;
   pop("Xử lý ảnh");
   engines.forEach(([title, desc], n) => {
     const b = line(title, engine === n ? "✓" : "", () => {
       close();
       chooseEngine(n);
+      if (mode === "photo" && !quickOpen()) quickPalette(true);
     });
     b.dataset.engine = n;
-    b.setAttribute("aria-pressed", String(n === engine));
-    const t = document.createElement("div");
-    const sub = document.createElement("small");
+    active(b, n === engine);
+    const t = document.createElement("div"),
+      sub = document.createElement("small");
     sub.textContent = desc;
     t.textContent = title;
     b.firstChild.replaceWith(t);
     t.append(sub);
   });
-  details("Nét GT tự phát triển các cách xử lý này. Màu đang chọn được giữ nguyên.");
+  details("Mỗi hãng có 5 phong cách do Nét GT tự phối. Vuốt ngang để thử lần lượt trong bộ đã chọn.");
 }
-// Keep Original between the last and first collections, with room for swipes in either direction.
-const ids = styles.map((_, i) => i);
-const order = [...ids.slice(-5), -1, ...ids.slice(0, -5)];
-let stripTimer,
-  grab = null,
-  skipClick = false,
-  autoCenter = false;
-function alignCard(animated = false) {
-  const row = $("swatches"),
-    card = row.querySelector('[data-look="' + s.id + '"]');
-  if (!card || !row.clientWidth) return;
-  const x = card.offsetLeft + card.offsetWidth / 2 - row.clientWidth / 2;
-  clearTimeout(stripTimer);
-  autoCenter = true;
-  row.scrollTo({ left: x, behavior: animated && !reduced.matches ? "smooth" : "instant" });
-  stripTimer = setTimeout(() => (autoCenter = false), animated ? 450 : 60);
+function bindPhotoHold(tab) {
+  let timer,
+    x,
+    y,
+    held = false;
+  const cancel = () => clearTimeout(timer);
+  const open = () => {
+    cancel();
+    if (!tab.isConnected || busy()) return;
+    held = true;
+    if (mode !== "photo") change("photo");
+    enginePicker();
+  };
+  tab.setAttribute("aria-haspopup", "dialog");
+  tab.title = "Nhấn giữ Ảnh để chọn cách xử lý";
+  tab.onpointerdown = (e) => {
+    if (!e.isPrimary || e.button !== 0) return;
+    x = e.clientX;
+    y = e.clientY;
+    held = false;
+    cancel();
+    timer = setTimeout(open, 480);
+  };
+  tab.onpointermove = (e) => {
+    if (Math.hypot(x - e.clientX, y - e.clientY) > 10) cancel();
+  };
+  tab.onpointerleave = tab.onpointerup = tab.onpointercancel = cancel;
+  // Suppress the compatibility click sent to the engine row under the finger
+  // when a long press reveals the menu before the finger is lifted.
+  tab.addEventListener(
+    "touchend",
+    (e) => {
+      if (held && e.cancelable) e.preventDefault();
+    },
+    { passive: false },
+  );
+  tab.oncontextmenu = (e) => e.preventDefault();
+  tab.onkeydown = (e) => {
+    if (e.key === "Enter" || e.key === " ") {
+      e.preventDefault();
+      if (!e.repeat) open();
+    }
+  };
+  tab.onclick = () => {
+    if (held) {
+      held = false;
+      return;
+    }
+    if (mode === "photo") tips("Nhấn giữ Ảnh để đổi cách xử lý");
+    else change("photo");
+  };
 }
 function moveColor(step) {
-  const slot = order.indexOf(s.id);
-  pick(order[(slot + step + order.length) % order.length]);
+  const ids = styleIds();
+  const slot = s.id < 0 ? (step > 0 ? -1 : 0) : ids.indexOf(s.id);
+  pick(ids[(slot + step + ids.length) % ids.length]);
 }
 function setupStrip() {
   setupQuick();
   const row = $("swatches");
-  listen("engine", enginePicker);
   listen("previousLook", () => moveColor(-1));
   listen("nextLook", () => moveColor(1));
-  const settle = () => {
-    if (grab || autoCenter || !row.clientWidth) return;
-    const x = row.scrollLeft + row.clientWidth / 2;
-    let best = null,
-      delta = Infinity;
-    for (const b of row.children) {
-      const d = Math.abs(b.offsetLeft + b.offsetWidth / 2 - x);
-      if (d < delta) {
-        best = b;
-        delta = d;
-      }
-    }
-    if (best) pick(Number(best.dataset.look));
-  };
-  const after = () => {
-    clearTimeout(stripTimer);
-    stripTimer = setTimeout(settle, 100);
-  };
-  row.addEventListener(
-    "scroll",
-    () => {
-      if (!autoCenter && !grab) after();
-    },
-    { passive: true },
-  );
-  // The simulator scales the phone to the viewport. Convert pointer motion to
-  // carousel coordinates and select by distance, independent of fling velocity.
-  row.addEventListener("pointerdown", (e) => {
+  let drag,
+    skip = false;
+  row.onpointerdown = (e) => {
     if (!e.isPrimary || e.button !== 0) return;
-    autoCenter = false;
-    skipClick = false;
-    clearTimeout(stripTimer);
-    grab = {
-      id: e.pointerId,
-      x: e.clientX,
-      left: row.scrollLeft,
-      scale: row.clientWidth / row.getBoundingClientRect().width,
-    };
-  });
-  row.addEventListener("pointermove", (e) => {
-    if (grab?.id !== e.pointerId) return;
-    const dx = (e.clientX - grab.x) * grab.scale;
-    if (Math.abs(dx) < 4 && !skipClick) return;
-    skipClick = true;
-    row.setPointerCapture(e.pointerId);
-    row.classList.add("dragging");
-    row.scrollLeft = grab.left - dx;
-  });
-  const release = (e) => {
-    if (grab?.id !== e.pointerId) return;
-    grab = null;
-    if (skipClick) {
-      if (e.type === "pointercancel") alignCard();
-      else settle();
-    }
-    row.classList.remove("dragging");
+    skip = false;
+    drag = { x: e.clientX, y: e.clientY, id: e.pointerId };
   };
-  row.addEventListener("pointerup", release);
-  row.addEventListener("pointercancel", release);
-  row.addEventListener("pointerleave", (e) => {
-    if (!row.hasPointerCapture(e.pointerId)) release(e);
-  });
+  row.onpointermove = (e) => {
+    if (drag?.id !== e.pointerId || Math.abs(e.clientX - drag.x) < 7) return;
+    skip = true;
+    row.setPointerCapture(e.pointerId);
+  };
+  row.onpointerup = (e) => {
+    if (drag?.id !== e.pointerId) return;
+    const dx = e.clientX - drag.x;
+    if (Math.abs(dx) > 20 && Math.abs(dx) > Math.abs(e.clientY - drag.y)) {
+      skip = true;
+      moveColor(dx < 0 ? 1 : -1);
+    }
+    drag = null;
+  };
+  row.onpointercancel = () => {
+    drag = null;
+    skip = false;
+  };
   row.addEventListener(
     "click",
     (e) => {
-      if (skipClick) {
+      if (skip && e.detail) {
         e.stopPropagation();
-        skipClick = false;
+        skip = false;
       }
     },
     true,
   );
-  row.addEventListener(
-    "wheel",
-    (e) => {
-      if (Math.abs(e.deltaX) > Math.abs(e.deltaY)) {
-        autoCenter = false;
-        return;
-      }
-      if (e.deltaY) {
-        e.preventDefault();
-        moveColor(Math.sign(e.deltaY));
-      }
-    },
-    { passive: false },
-  );
-  row.addEventListener("keydown", (e) => {
-    if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+  row.onwheel = (e) => {
+    const d = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY;
+    if (!d) return;
+    e.preventDefault();
+    moveColor(Math.sign(d));
+  };
+  row.onkeydown = (e) => {
+    if (!["ArrowLeft", "ArrowRight"].includes(e.key)) return;
     e.stopPropagation();
     e.preventDefault();
     moveColor(e.key === "ArrowLeft" ? -1 : 1);
     row.querySelector("[aria-pressed=true]")?.focus({ preventScroll: true });
-  });
-  new ResizeObserver(() => alignCard()).observe(row);
+  };
 }
-
-// Move one carousel between the viewfinder and the detailed editor. This keeps
-// the selected card, current sample and keyboard controls consistent.
 function quickOpen() {
   return !$("quick").hidden;
 }
@@ -186,63 +191,42 @@ function quickPalette(on) {
   if (ed()) editor(false);
   $("screen").classList.toggle("choosing", on);
   show($("quick"), on);
-  show($("collections"), on);
-  show($("rail"), !on);
+  show($("styleInfo"), on);
   $(on ? "quickCards" : "filmHome").append($("filmStrip"));
-  $("looks").setAttribute("aria-expanded", String(on));
-  $("open-editor").setAttribute("aria-expanded", String(on));
+  for (const id of ["looks", "open-editor"]) $(id).setAttribute("aria-expanded", String(on));
   q("#looks span").textContent = on ? "Xong" : "Màu";
   syncQuick();
-  alignCard();
-  if (on) {
+  if (on)
     animate(
       $("quick"),
       [
-        { opacity: 0, transform: "translateY(12px)" },
+        { opacity: 0, transform: "translateY(9px)" },
         { opacity: 1, transform: "translateY(0)" },
       ],
       175,
     );
-  } else center();
 }
 function syncQuick() {
   if (!quickOpen()) return;
-  $("quickLabel").textContent = s.id < 0 ? "Vuốt để chọn màu" : groups[s.bank] + "  ·  " + name();
-  $("quickLabel").setAttribute("aria-label", "Chọn bộ màu, " + $("quickLabel").textContent);
-  $("quickAmount").disabled = s.id < 0;
+  const ids = styleIds();
+  $("engineName").textContent = engines[engine][0];
+  $("engineRange").textContent = styles[ids[0]][0] + " – " + styles[ids[4]][0];
+  $("engineDesc").textContent = engines[engine][1];
+  $("quickLabel").textContent = engines[engine][0] + " · " + (s.id < 0 ? "Gốc" : name());
   $("quickAmount").value = s.id < 0 ? 0 : s.amount;
   $("quickValue").textContent = s.id < 0 ? "—" : s.amount + "%";
+  $("quickTone").textContent = s.tone;
+  $("quickChroma").textContent = s.chroma;
   $("quickAmount").style.setProperty("--pos", $("quickAmount").value + "%");
-  all("#collections button").forEach((b, i) => active(b, s.id >= 0 && s.bank === i));
 }
 function setupQuick() {
-  const chooseGroup = (i) => {
-    if (s.id < 0 || s.bank !== i) pick(i * 5);
-  };
-  const range = (i) => styles[i * 5][0] + " – " + styles[i * 5 + 4][0];
-  listen("quickLabel", () => {
-    pop("Bộ màu");
-    groups.forEach((title, i) => {
-      const b = line(title, range(i), () => {
-        close();
-        chooseGroup(i);
-      });
-      b.dataset.group = i;
-      active(b, s.id >= 0 && s.bank === i);
-    });
-  });
   listen("quickOriginal", () => pick(-1));
   listen("quickEdit", () => editor(true));
   $("quickAmount").oninput = (e) => {
+    if (s.id < 0) s.id = engine * 5;
     s.amount = Number(e.target.value);
     sync();
     paint(true);
   };
   $("quickAmount").onchange = () => paint();
-  groups.forEach((title, i) => {
-    const b = button($("collections"), title, () => chooseGroup(i));
-    const label = document.createElement("small");
-    label.textContent = range(i);
-    b.append(label);
-  });
 }

@@ -1,27 +1,29 @@
 # CameraGT8Pro
 
-**Nét GT Lab 0.5.0** là ứng dụng Camera2 thử nghiệm cho realme GT 8 Pro nội địa (RMX5200). Bản Android và bản mô phỏng web dùng chung 25 công thức màu sRGB. Mọi xử lý ảnh diễn ra trên thiết bị. Không cần root hay thay ROM.
+**Nét GT Lab 0.6.0** là ứng dụng Camera2 thử nghiệm cho realme GT 8 Pro nội địa (RMX5200). Bản Android và bản mô phỏng web dùng chung 25 công thức màu sRGB. Mọi xử lý ảnh diễn ra trên thiết bị. Không cần root hay thay ROM.
 
-![Màn hình Ảnh với nút Xử lý, bộ màu vivo và dải thẻ chọn nhanh trên bản mô phỏng](docs/photo.png)
+![Bộ vivo ZEISS trên màn hình Ảnh với 5 phong cách và ô chỉnh màu](docs/photo.png)
 
-## Chọn xử lý và màu ngay trong chế độ Ảnh
+## Chọn hãng và chỉnh màu ở màn hình Ảnh
 
-1. Bấm **Xử lý · GT ⌄** ở giữa thanh công cụ trên cùng. Chọn GT, RICOH GR, Hasselblad, vivo ZEISS hoặc Leica. Nút này đổi cách xử lý, giữ nguyên mã màu và các mức đã chỉnh.
-2. Bấm **Màu** bên phải dãy zoom. Kéo dải ảnh nhỏ để chọn thẻ giữa, hoặc vuốt ngang trên khung ngắm để chuyển từng tông. Chạm tên tông ở giữa để nhảy đến một trong năm bộ màu. **Gốc** bỏ lớp màu và giữ cách xử lý đã chọn.
-3. Kéo **Cường độ** từ 0 đến 100%. Bạn có thể lấy nét, zoom hoặc chụp ngay khi dải màu còn mở. Android tự lưu lựa chọn nhanh. Nút **Xong** và thao tác Quay lại đóng dải màu. Khi dải màu đóng, vuốt ngang trên ảnh sẽ chuyển chế độ chụp.
-4. Bấm **Chỉnh ›** để chỉnh sáng, độ đậm và khung. Kéo ngang trên lưới chấm để thay đổi độ đậm, kéo dọc để thay đổi độ sáng. Chạm đúp để đưa hai trục về 0. Trên Android, **Áp dụng** lưu các chỉnh sửa nâng cao, Quay lại hủy bản nháp. Khi đổi sang thẻ khác, hai trục về 0 và cường độ về 100%.
+1. **Nhấn giữ Ảnh** trên thanh chế độ khoảng nửa giây để mở danh sách hãng. Trên máy tính, giữ chuột vào chữ Ảnh. Có thể vào **☰ → Xử lý ảnh** nếu dùng trình đọc màn hình.
+2. Chọn một hãng. Khay **Màu** sẽ mở với đúng 5 phong cách của hãng đó. Chạm thẻ hoặc vuốt ngang trên dải thẻ hay ảnh để chuyển từng tông. Ví dụ, với vivo ZEISS, vuốt tiếp từ V05 sẽ về V01. **Gốc** bỏ lớp màu và giữ cách xử lý đã chọn.
+3. Trong **Màu**, kéo ngang trên lưới chấm để thay đổi độ đậm và kéo dọc để chỉnh sáng. Chạm đúp để đưa cả hai trục về 0. Kéo **Cường độ** để pha màu từ 0 đến 100%. Khi đổi thẻ, hai trục về 0 và cường độ về 100%.
+4. Chụp ngay khi bảng còn mở hoặc bấm **Xong** để quay về khung ngắm. Khi đóng bảng, vuốt ngang trên ảnh sẽ chuyển chế độ. Muốn so sánh với ảnh gốc và chọn khung, nhấn **Thêm ›**. Trên Android, bấm **Áp dụng** để lưu các chỉnh sửa nâng cao hoặc Quay lại để hủy bản nháp.
 
-![Nút Xử lý ở màn hình Ảnh](docs/photo-controls.png) ![Chọn một trong năm cách xử lý](docs/processing.png)
+![Mục Ảnh dưới khung ngắm](docs/photo-controls.png) ![Danh sách hiện sau khi nhấn giữ Ảnh](docs/processing.png)
 
 | Xử lý | Giới hạn và đặc điểm |
 | --- | --- |
-| GT | Giữ màu JPEG, xử lý kết cấu và nhiễu theo ống kính khi bật hồ sơ |
-| RICOH GR | Tăng tương phản tông giữa, chỉnh ấm theo sắc độ và giảm lọc sáng |
-| Hasselblad | Làm dịu vùng sáng và bão hòa trên dải màu ấm, giảm tăng nét |
-| vivo ZEISS | Nhấn kết cấu khi đủ sáng, ưu tiên vùng ít bão hòa và giữ trục xám |
-| Leica | Tăng độ sâu của vùng tối, điều chỉnh có chọn lọc màu xanh lá và xanh lam |
+| GT · C01–C05 | Lớp xử lý nền giữ màu JPEG và chỉnh kết cấu, nhiễu theo ống kính khi bật hồ sơ |
+| RICOH GR · R01–R05 | Tăng tương phản tông giữa, chỉnh ấm theo sắc độ và giảm lọc sáng |
+| Hasselblad · H01–H05 | Làm dịu vùng sáng và bão hòa trên dải màu ấm, giảm tăng nét |
+| vivo ZEISS · V01–V05 | Nhấn kết cấu khi đủ sáng, ưu tiên vùng ít bão hòa và giữ trục xám |
+| Leica · L01–L05 | Tăng độ sâu của vùng tối, điều chỉnh có chọn lọc màu xanh lá và xanh lam |
 
-Bộ xử lý và màu có thể phối chéo. Ví dụ, với **vivo ZEISS + H01**, thông số khử nhiễu và tương phản theo cách xử lý vivo ZEISS, còn màu và nhãn khung theo H01. Các hãng là nguồn cảm hứng. Dự án độc lập, không tích hợp thuật toán độc quyền. Cử chỉ vuốt chọn màu lấy cảm hứng từ LUMO theo mô tả của người dùng. Lưới chấm, chạm đúp về giữa và cách đặt lại thông số khi đổi màu tham khảo [tài liệu Hassle-Kam-AI](https://github.com/swatker/Hassle-Kam-AI#readme).
+Ứng dụng nhớ tông vừa chọn cùng độ sáng, độ đậm và cường độ riêng cho từng hãng. Nếu chưa có tông đã lưu, chọn hãng sẽ kích hoạt thẻ đầu tiên. App Android lưu trên máy, bản web ghi nhớ trong phiên đang mở. Chế độ RICOH GR mặc định dùng R01, XPan dùng H01. Quay về Ảnh sẽ khôi phục lựa chọn trước đó.
+
+Các hãng là nguồn cảm hứng. Dự án độc lập, không tích hợp thuật toán độc quyền. Cử chỉ vuốt chọn màu lấy cảm hứng từ LUMO theo mô tả của người dùng. Lưới chấm, chạm đúp về giữa và cách đặt lại thông số khi đổi màu tham khảo [tài liệu Hassle-Kam-AI](https://github.com/swatker/Hassle-Kam-AI#readme).
 
 Đọc [kết quả thử trên ảnh review Trung Quốc và giới hạn của dữ liệu](docs/calibration.md).
 
@@ -46,7 +48,7 @@ Cài APK có mã gói `vn.netgt.lab` trên Android 12 trở lên. Có thể gi�
 - Vuốt xuống từ nút chụp hoặc chọn **RICOH GR** để vào chế độ tông phim. Khi Camera2 cung cấp đủ thông số, các nút **≈28 mm** và **≈40 mm** đặt góc nhìn ước lượng bằng zoom. Chạm đúp một nút để chuyển **28 → 35 mm** hoặc **40 → 50 mm** rồi bấm một lần để quay lại. Đây là các nấc cắt thử nghiệm, phụ thuộc dải zoom. Trên RMX5200 có zoom dưới 1×, nếu thiếu dữ liệu tiêu cự, ứng dụng tạm ước tính 1× là 23 mm. Khi thiếu căn cứ trên máy khác, ứng dụng hiện thang zoom.
 - Chọn **XPan** trên thanh chế độ. App yêu cầu Android xoay ngang và đưa nút chụp sang phải. Chạm dấu × để về Ảnh. GR và XPan ghi nhớ màu riêng.
 - Trong **☰ → Hồ sơ ống kính**, để **Tự động** theo độ sáng, ISO và thời gian phơi hoặc tự chọn **Ngày**, **Đêm**, **Tắt**. Khi bật **Phong cảnh**, app thử điều chỉnh nhẹ sắc xanh khi khung có nhiều mảng sáng xanh nhạt. Tùy chọn này điều khiển xử lý JPEG theo ống kính. Các tùy chọn màu, giảm màn xám, xử lý của máy và khung ảnh hoạt động riêng.
-- Trong **Màu → Chỉnh**, chạm **Khung** để chọn nền trắng, đen, kem hoặc màu theo ảnh. Nhãn đi theo nhóm màu, ví dụ **V01 → Khung → Trắng → Áp dụng** sẽ cho chữ ZEISS và mã Nét GT bên dưới ảnh. Đó là chú thích phong cách. Có thể tắt bằng **Không khung**.
+- Trong **Màu → Thêm**, chạm **Khung** để chọn nền trắng, đen, kem hoặc màu theo ảnh. Nhãn đi theo nhóm màu, ví dụ **V01 → Khung → Trắng → Áp dụng** sẽ cho chữ ZEISS và mã Nét GT bên dưới ảnh. Đó là chú thích phong cách. Có thể tắt bằng **Không khung**.
 - Chọn **☰ → GT tự nhiên** để chụp đối chiếu ở 1×, EV 0, không lọc màu. Ứng dụng yêu cầu giảm tăng nét nếu máy hỗ trợ, đo độ tương phản để cân nhắc giảm màn xám và lưu thêm JPEG gốc khi có thay đổi. Tùy chọn này đưa các thiết lập liên quan về mốc so sánh.
 - Ảnh và video nằm trong `DCIM/NetGT`. **☰ → Xuất báo cáo Camera2** ghi thông tin thiết bị, bản dựng và camera vào `Download/NetGT`. Tệp có thể chứa tên ảnh gần nhất. Kiểm tra trước khi chia sẻ.
 
@@ -89,8 +91,8 @@ Mở `dist/index.html` để thử ảnh mẫu hoặc chọn ảnh cục bộ. M
 | Thành phần | Chức năng |
 | --- | --- |
 | `app/src/main/assets/presets.json` | Danh sách mã màu và hệ số dùng chung |
-| `CameraUi.java`, `Glyph.java` | Bố cục, nút xử lý ảnh, cử chỉ |
-| `QuickPalette.java`, `PaletteDialog.java`, `FilmCards.java`, `CardStrip.java`, `ColorPad.java` | Chọn nhanh, chỉnh nâng cao, thu nhỏ ảnh mẫu, cuộn thẻ và lưới chấm |
+| `CameraUi.java`, `Glyph.java` | Bố cục, nhấn giữ Ảnh và cử chỉ |
+| `QuickPalette.java`, `PaletteDialog.java`, `FilmCards.java`, `CardStrip.java`, `ColorPad.java` | Chọn nhanh, chỉnh nâng cao, thu nhỏ ảnh mẫu, vuốt thẻ và lưới chấm |
 | `MainActivity.java`, `Probe.java`, `Vendor.java` | Quản lý phiên Camera2, khả năng thiết bị và phần mở rộng |
 | `Engine.java`, `Look.java`, `FilmCube.java`, `FilmPreview.java` | Thiết lập màu cho mỗi lần chụp, phép biến đổi màu và xem trước GPU |
 | `Shot.java`, `Optics.java`, `FilmPrint.java` | Đọc kết quả Camera2, lọc theo ánh sáng và ống kính, cắt XPan và thêm khung |

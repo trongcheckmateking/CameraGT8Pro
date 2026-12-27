@@ -35,6 +35,20 @@ def swipe_left(page, selector, distance):
     session.detach()
 
 
+def long_press_photo(page, index):
+    box = page.locator("#modes [data-mode=photo]").bounding_box()
+    session = page.context.new_cdp_session(page)
+    session.send("Input.dispatchTouchEvent", {
+        "type":"touchStart",
+        "touchPoints":[{"x":box["x"]+box["width"]/2,"y":box["y"]+box["height"]/2}],
+    })
+    page.wait_for_timeout(620)
+    session.send("Input.dispatchTouchEvent", {"type":"touchEnd","touchPoints":[]})
+    session.detach()
+    assert page.evaluate("!$('popup').hidden && $('ptitle').textContent==='Xử lý ảnh'")
+    page.tap(f'[data-engine="{index}"]')
+
+
 def check(browser, url):
     errors = []
     page = open_view(browser, url, 1280, 840, False, errors)
@@ -49,41 +63,38 @@ def check(browser, url):
            return rgb.reduce((acc,x,i) => acc+x*(i+1),0)
         }""")
     assert page.locator("#banks").count()==0
-    # Follow the carousel through each entry, including the wrap at the end.
-    for i in range(25):
-        page.click("#nextLook")
-        assert page.evaluate("s.id")==i
-        values.add(signature())
-    assert page.evaluate("s.id===24")
-    rendered=set()
+    assert page.locator("#engine").count() == 0
     for i in range(5):
-        page.click("#engine")
+        page.click("#modes [data-mode=photo]",delay=600)
         page.click(f'[data-engine="{i}"]')
-        assert page.evaluate("engine===%d && s.id===24"%i)
-        rendered.add(signature())
-    assert len(rendered)==5
-    page.click("#engine")
-    page.click('[data-engine="0"]')
-    assert len(values) == 25
-    page.fill("#amount", "75")
+        assert page.evaluate("engine===%d && s.id===engine*5 && quickOpen() && mode==='photo'"%i)
+        assert page.evaluate("all('#swatches button').map(b=>+b.dataset.look)") == list(range(i*5,i*5+5))
+        for slot in range(5):
+            page.click(f'#quick [data-look="{i*5+slot}"]')
+            assert page.evaluate("s.id") == i*5+slot
+            values.add(signature())
+        page.keyboard.press("ArrowRight")
+        assert page.evaluate("s.id===engine*5")
+        page.keyboard.press("ArrowLeft")
+        assert page.evaluate("s.id===engine*5+4")
+    assert len(values)==25
+    page.fill("#quickAmount", "75")
+    page.click("#quickPad",position={"x":22,"y":18})
+    assert page.evaluate("s.chroma<0 && s.tone>0")
     page.click("#copy")
     assert "L05" in page.evaluate("navigator.clipboard.readText()")
-    page.click("#reset")
-    page.click("#looks")
-    page.click("#collections button:nth-child(3)")
-    assert page.evaluate("mode==='photo' && engine===0 && s.id===10 && quickOpen()")
-    page.fill("#quickAmount", "71")
-    page.click("#engine")
+    page.click("#modes [data-mode=photo]",delay=600)
     page.click('[data-engine="3"]')
-    assert page.evaluate("s.amount===71 && s.id===10 && quickOpen()")
+    assert page.evaluate("engine===3 && s.id===19 && s.amount===100")
+    page.click("#modes [data-mode=photo]",delay=600)
+    page.click('[data-engine="4"]')
+    assert page.evaluate("s.id===24 && s.amount===75 && s.chroma<0 && s.tone>0")
     page.click("#shutter")
-    assert page.evaluate("saved.desc.includes('vivo ZEISS') && saved.desc.includes('Natural')")
+    assert page.evaluate("saved.desc.includes('Leica') && saved.desc.includes('Đèn phố')")
     page.click("#quickOriginal")
-    assert page.evaluate("s.id===-1 && engine===3")
+    assert page.evaluate("s.id===-1 && engine===4")
     page.keyboard.press("Escape")
     assert page.evaluate("!quickOpen() && $('rail').clientWidth>0")
-    page.click("#engine")
-    page.click('[data-engine="0"]')
     page.click("#shutter")
     page.click("#album")
     assert page.evaluate("saved.img.startsWith('data:image/jpeg;')")
@@ -112,7 +123,7 @@ def check(browser, url):
     assert page.evaluate("$('thumb').naturalWidth*24===$('thumb').naturalHeight*65")
     for _ in range(5):
         page.click('#nextLook')
-    assert page.evaluate('s.id===15')
+    assert page.evaluate('s.id===10 && engine===2')
     page.wait_for_timeout(510)
     rect=page.locator("#swatches").bounding_box()
     x,y=rect["x"]+rect["width"]/2,rect["y"]+rect["height"]/2
@@ -120,10 +131,10 @@ def check(browser, url):
     page.mouse.down()
     page.mouse.move(x-104,y,steps=10)
     page.mouse.up()
-    page.locator('[data-look="16"][aria-pressed="true"]').wait_for(timeout=3000)
+    page.locator('[data-look="11"][aria-pressed="true"]').wait_for(timeout=3000)
     page.click('#previousLook')
     page.click('#papers button:nth-child(2)')
-    assert page.inner_text('#signature').startswith("ZEISS")
+    assert page.inner_text('#signature').startswith("HASSELBLAD")
     page.click("#colorPad", position={"x": 20, "y": 20})
     assert page.evaluate("s.chroma<0 && s.tone>0")
     page.click("#shutter")
@@ -132,9 +143,9 @@ def check(browser, url):
     page.click("#closePan")
     assert page.evaluate("mode==='photo' && s.id===-1")
     page.click("#panToggle")
-    assert page.evaluate("mode==='xpan' && s.id===15 && paper===1")
+    assert page.evaluate("mode==='xpan' && s.id===10 && paper===1")
     page.dblclick('#colorPad', position={"x":25,"y":25})
-    assert page.evaluate("s.chroma===0 && s.tone===0 && s.id===15")
+    assert page.evaluate("s.chroma===0 && s.tone===0 && s.id===10")
     print("Desktop OK, 25 looks, GR, XPan, inline palette, engine, controls, frame")
     page.close()
     for width,height in [(844,390),(915,412)]:
@@ -159,8 +170,8 @@ def check(browser, url):
         m.tap("#looks")
         assert m.evaluate("""() => {
             const pos=id=>$(id).getBoundingClientRect();
-            return quickOpen() && $('tools').contains($('engine')) && !$('screen').inert &&
-              pos('engine').width>90 && pos('zoomrow').bottom<=pos('quick').top &&
+            return quickOpen() && !$('engine') && !$('screen').inert &&
+              pos('quickPad').width>90 && pos('zoomrow').bottom<=pos('quick').top+1 &&
               pos('quick').bottom<=pos('shutter').top && pos('zoom').right<=pos('looks').left;
         }""")
         assert m.locator("#view").bounding_box()==initial
@@ -168,18 +179,19 @@ def check(browser, url):
             m.wait_for_timeout(260)
             swipe_left(m, "#swatches", 84)
             m.locator('[data-look="0"][aria-pressed="true"]').wait_for(timeout=4000)
-            m.tap("#engine")
-            m.tap('[data-engine="4"]')
-            assert m.evaluate("engine===4 && s.id===0 && quickOpen() && mode==='photo'")
+            long_press_photo(m, 3)
+            assert m.evaluate("engine===3 && s.id===15 && quickOpen() && mode==='photo'")
             m.fill("#quickAmount", "57")
             assert m.evaluate("s.amount===57 && $('pct').textContent==='57%'")
+            m.tap("#quickPad",position={"x":32,"y":20})
+            assert m.evaluate("s.tone>0 && s.chroma<0 && s.id===15")
             swipe_left(m, "#view", 99)
-            assert m.evaluate("mode==='photo' && s.id===1 && s.amount===100")
+            assert m.evaluate("mode==='photo' && s.id===16 && s.amount===100")
             m.tap("#shutter")
-            assert m.evaluate("saved.desc.includes('Leica') && saved.desc.includes('Nắng sớm')")
-            m.tap("#quickLabel")
-            m.tap('[data-group="2"]')
-            assert m.evaluate("engine===4 && s.id===10 && mode==='photo' && quickOpen()")
+            assert m.evaluate("saved.desc.includes('vivo ZEISS') && saved.desc.includes('Sống động')")
+            m.tap('#quick [data-look="19"]')
+            swipe_left(m, "#swatches", 93)
+            assert m.evaluate("s.id===15 && s.bank===3 && engine===3")
             m.tap("#quickOriginal")
         m.tap("#looks")
         assert m.evaluate("!quickOpen() && mode==='photo'")
@@ -189,16 +201,12 @@ def check(browser, url):
         if width==390:
             m.wait_for_timeout(220)
             swipe_left(m, "#swatches", 110)
-            m.locator('[data-look="0"][aria-pressed="true"]').wait_for(timeout=4000)
+            m.locator('[data-look="15"][aria-pressed="true"]').wait_for(timeout=4000)
             m.tap('#reset')
         for _ in range(7):
             m.tap("#nextLook")
-        m.wait_for_timeout(500)
-        assert abs(m.evaluate("""() => {
-            const el=$('swatches'), card=el.querySelector('[aria-pressed=true]');
-            return card.offsetLeft+card.clientWidth/2-el.scrollLeft-el.clientWidth/2;
-        }""")) < 2
-        assert m.evaluate("s.id===6 && sc===2 && document.body.scrollWidth<=innerWidth")
+        assert m.evaluate("s.id===engine*5+1 && sc===2 && document.body.scrollWidth<=innerWidth")
+        assert m.locator('#swatches button').count()==5
         m.tap("#close-editor")
         m.tap("#shutter")
         m.tap("#album")
@@ -215,8 +223,11 @@ def check(browser, url):
     assert not demo.locator("#engine").is_visible()
     assert not demo.locator("#looks").is_visible()
     demo.tap('#modes [data-mode="photo"]')
-    assert demo.evaluate("mode==='photo' && engine===3 && s.id===17 && $('tools').contains($('engine'))")
+    assert demo.evaluate("mode==='photo' && engine===3 && s.id===17 && !$('engine')")
     demo.close()
+    stale = open_view(browser,url+"?engine=3&look=H03&palette=1",390,844,True,errors)
+    assert stale.evaluate("s.id===15 && engine===3 && s.bank===3")
+    stale.close()
     assert not errors, errors
 
 
