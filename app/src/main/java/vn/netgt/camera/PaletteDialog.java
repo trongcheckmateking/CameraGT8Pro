@@ -38,7 +38,7 @@ final class PaletteDialog {
     a = host;
     library = a.library;
     printStyle = a.printStyle;
-    index = a.selection() == null ? -1 : a.selection().id;
+    index = Look.styleId(a.selection());
     cards = new FilmCards(a, this::select, false);
     codes = cards.codes;
     sheet = new Dialog(a, android.R.style.Theme_Material_Dialog_NoActionBar);
@@ -53,7 +53,6 @@ final class PaletteDialog {
         new ColorPad(
             a,
             (tone, chroma, finish) -> {
-              if (index < 0) index = a.engine.first();
               sliders[1].setProgress(tone);
               sliders[2].setProgress(chroma);
               update();
@@ -61,7 +60,7 @@ final class PaletteDialog {
     body.addView(pad, a.lp(-1, 108, 0));
     Look last = a.selection();
     int[] value = {
-      last == null ? 100 : last.amount, last == null ? 0 : last.tone, last == null ? 0 : last.chroma
+      index < 0 ? 100 : last.amount, last == null ? 0 : last.tone, last == null ? 0 : last.chroma
     };
     String[] labels = {"Cường độ", "Độ sáng", "Độ đậm"};
     for (int i = 0; i < 3; i++) {
@@ -148,7 +147,7 @@ final class PaletteDialog {
 
   Look draft() {
     return index < 0
-        ? null
+        ? library.standard(a.engine, sliders[1].getProgress(), sliders[2].getProgress())
         : library.get(
             index, sliders[0].getProgress(), sliders[1].getProgress(), sliders[2].getProgress());
   }
@@ -157,7 +156,7 @@ final class PaletteDialog {
     pad.setValues(sliders[1].getProgress(), sliders[2].getProgress());
     cards.mark(index);
     for (int i = 0; i < 3; i++) {
-      sliders[i].setEnabled(index >= 0);
+      sliders[i].setEnabled(i > 0 || index >= 0);
       readings[i].setText(sliders[i].getProgress() + (i == 0 ? "%" : ""));
     }
     Look d = draft();
@@ -172,7 +171,7 @@ final class PaletteDialog {
     frame.setTextColor(paper == 1 || paper == 3 || paper == 4 ? 0xff191917 : INK);
     frame.setBackground(
         a.bg(new int[] {0xff323232, 0xfff9f9f9, 0xff080808, 0xfff4ebda, 0xffc3d6d5}[paper], 12));
-    boolean shown = a.renderLook(d);
+    boolean shown = a.renderLook(library.illuminated(d, a.engine, a.softLight));
     heading.setText(
         d == null
             ? a.engine.label + "    /    Không phủ màu"

@@ -21,6 +21,15 @@ final class ColorPad extends View {
   final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
   final int pad;
   private Shader horizontal, vertical;
+  private int tint = 0xff5c5956;
+
+  void tint(int rgb) {
+    if (tint == rgb) return;
+    tint = rgb;
+    onSizeChanged(getWidth(), getHeight(), 0, 0);
+    invalidate();
+  }
+
   private long lastTap = -1000;
   private float downX, downY, tapX, tapY;
   private boolean tapped;
@@ -34,35 +43,43 @@ final class ColorPad extends View {
 
   @Override
   protected void onSizeChanged(int w, int h, int oldW, int oldH) {
-    horizontal =
-        new LinearGradient(
-            0, 0, Math.max(1, w - 2 * pad), 0, 0xff414246, 0xffb46c41, Shader.TileMode.CLAMP);
-    vertical =
-        new LinearGradient(
-            0, 0, 0, Math.max(1, h - 2 * pad), 0x70fffbea, 0xa8000000, Shader.TileMode.CLAMP);
+    int width = Math.max(1, w - 2 * pad), height = Math.max(1, h - 2 * pad);
+    horizontal = new LinearGradient(0, 0, width, 0, 0xff514e4b, tint, Shader.TileMode.CLAMP);
+    vertical = new LinearGradient(0, 0, 0, height, 0x12ffffff, 0xed050608, Shader.TileMode.CLAMP);
   }
 
   @Override
   protected void onDraw(Canvas c) {
-    float w = getWidth() - pad * 2, h = getHeight() - pad * 2;
+    float w = getWidth() - 2 * pad, h = getHeight() - 2 * pad;
     if (w < 1 || h < 1) return;
     c.translate(pad, pad);
+    paint.setStyle(Paint.Style.FILL);
     paint.setShader(horizontal);
-    c.drawRoundRect(0, 0, w, h, pad, pad, paint);
+    c.drawRoundRect(0, 0, w, h, pad * 1.4f, pad * 1.4f, paint);
     paint.setShader(vertical);
-    c.drawRoundRect(0, 0, w, h, pad, pad, paint);
+    c.drawRoundRect(0, 0, w, h, pad * 1.4f, pad * 1.4f, paint);
     paint.setShader(null);
-    for (int i = 1; i < 24; i++)
-      for (int j = 1; j < 10; j++) {
-        paint.setColor(i == 12 || j == 5 ? 0xafffffff : 0x5affffff);
-        c.drawCircle(i * w / 24, j * h / 10, pad * .09f, paint);
+    float dx = (w - 2 * pad) / 10, dy = (h - 2 * pad) / 10, size = Math.min(dx, dy) * .23f;
+    float cx = pad + (100 + saturation) * dx / 20, cy = pad + (100 - brightness) * dy / 20;
+    paint.setColor(0x14ffffff);
+    for (int i = 0; i <= 10; i++)
+      for (int j = 0; j <= 10; j++) {
+        float x = pad + i * dx, y = pad + j * dy;
+        c.drawRect(x - size, y - size, x + size, y + size, paint);
       }
-    float x = w * (100 + saturation) / 200f;
-    float y = h * (100 - brightness) / 200f;
-    paint.setColor(Color.WHITE);
-    c.drawCircle(x, y, pad * .74f, paint);
-    paint.setColor(0xff1b1a19);
-    c.drawCircle(x, y, pad * .44f, paint);
+    paint.setColor(0x68ffffff);
+    for (int i = 0; i <= 10; i++) {
+      float x = pad + i * dx, y = pad + i * dy;
+      c.drawRect(x - size, cy - size, x + size, cy + size, paint);
+      c.drawRect(cx - size, y - size, cx + size, y + size, paint);
+    }
+    paint.setColor(0xeeffffff);
+    c.drawRect(cx - size * 1.3f, cy - size * 1.3f, cx + size * 1.3f, cy + size * 1.3f, paint);
+    paint.setStyle(Paint.Style.STROKE);
+    paint.setStrokeWidth(1.5f);
+    paint.setColor(0x3effffff);
+    c.drawRect(w / 2 - size, h / 2 - size, w / 2 + size, h / 2 + size, paint);
+    c.drawRoundRect(0, 0, w, h, pad * 1.4f, pad * 1.4f, paint);
   }
 
   private int clamp(int n) {
@@ -89,8 +106,10 @@ final class ColorPad extends View {
       tapped = true;
     }
     if (Math.hypot(event.getX() - downX, event.getY() - downY) > pad) tapped = false;
-    int tone = 100 - Math.round(200 * (event.getY() - pad) / Math.max(1, getHeight() - 2 * pad));
-    int color = Math.round(200 * (event.getX() - pad) / Math.max(1, getWidth() - 2 * pad)) - 100;
+    int tone =
+        100 - Math.round(200 * (event.getY() - 2 * pad) / Math.max(1, getHeight() - 4 * pad));
+    int color =
+        Math.round(200 * (event.getX() - 2 * pad) / Math.max(1, getWidth() - 4 * pad)) - 100;
     if (action == MotionEvent.ACTION_UP) {
       if (tapped
           && event.getEventTime() - lastTap <= ViewConfiguration.getDoubleTapTimeout()

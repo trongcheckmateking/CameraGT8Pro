@@ -14,7 +14,12 @@ final class Glyph extends View {
       GUIDES = 7,
       MENU = 8,
       LIGHT = 9,
-      PALETTE = 10;
+      PALETTE = 10,
+      BACK = 11,
+      RESET = 12,
+      SOFT = 13,
+      FRAME = 14,
+      LENS = 15;
   static final int INK = 0xfff5f7f4, LIME = 0xffffb500, RED = 0xffff6059;
   private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
   private final int kind;
@@ -64,12 +69,13 @@ final class Glyph extends View {
         c.drawRoundRect(-32, -14, 32, 14, 15, 15, p);
         return;
       }
-      p.setStrokeWidth(2.5f);
-      c.drawCircle(0, 0, 35, p);
+      p.setColor(0xff171717);
+      p.setStrokeWidth(5);
+      c.drawCircle(0, 0, 36, p);
       p.setStyle(Paint.Style.FILL);
-      p.setColor(movie ? RED : INK);
+      p.setColor(movie ? RED : 0xffe6e6e6);
       if (recording) c.drawRoundRect(-13, -13, 13, 13, 4, 4, p);
-      else c.drawCircle(0, 0, 29, p);
+      else c.drawCircle(0, 0, 32, p);
     } else if (kind == LIGHT) {
       Path path = new Path();
       path.moveTo(2, -10);
@@ -82,11 +88,43 @@ final class Glyph extends View {
       c.drawPath(path, p);
       if (!isSelected()) c.drawLine(-9, -9, 9, 9, p);
     } else if (kind == MENU) {
-      for (int y = -7; y <= 7; y += 7) c.drawLine(-9, y, y == 7 ? 1 : 9, y, p);
+      p.setStyle(Paint.Style.FILL);
+      for (int i = -1; i <= 1; i++)
+        for (int j = -1; j <= 1; j += 2) c.drawCircle(i * 6, j * 3, 1.8f, p);
+    } else if (kind == BACK) {
+      c.drawLine(-9, 0, 9, 0, p);
+      c.drawLine(-9, 0, -2, -7, p);
+      c.drawLine(-9, 0, -2, 7, p);
+    } else if (kind == RESET) {
+      c.drawArc(-8, -8, 8, 8, 8, 302, false, p);
+      c.drawLine(7, -10, 7, -4, p);
+      c.drawLine(7, -4, 1, -4, p);
+    } else if (kind == SOFT) {
+      c.drawCircle(0, 0, 10, p);
+      p.setStyle(Paint.Style.FILL);
+      p.setColor(isSelected() ? 0xffffb531 : 0x669b9b9b);
+      c.drawCircle(0, 0, 8, p);
+    } else if (kind == LENS) {
+      c.drawCircle(0, 0, 6, p);
+      p.setStrokeWidth(1.2f);
+      for (int i = 0; i < 20; i++) {
+        c.drawLine(0, -9, 0, -10, p);
+        c.rotate(18);
+      }
+    } else if (kind == FRAME) {
+      c.drawRoundRect(-9, -9, 9, 9, 3, 3, p);
+      c.drawLine(-9, 4, 9, 4, p);
+      c.drawLine(-5, 6.5f, -2, 6.5f, p);
     } else if (kind == PALETTE) {
-      c.drawCircle(0, -4, 6, p);
-      c.drawCircle(4, 3, 6, p);
-      c.drawCircle(-4, 3, 6, p);
+      p.setStrokeWidth(1.1f);
+      p.setColor(0xffffb737);
+      c.drawRoundRect(-9, -9, 9, 9, 2, 2, p);
+      p.setStyle(Paint.Style.FILL);
+      for (int x = -3; x <= 3; x++)
+        for (int y = -3; y <= 3; y++) {
+          p.setAlpha(35 + (x + 3) * 16 + (3 - y) * 13);
+          c.drawRect(x * 2.25f - .75f, y * 2.25f - .75f, x * 2.25f + .75f, y * 2.25f + .75f, p);
+        }
     } else if (kind == OPEN) {
       c.drawRoundRect(-10, -9, 10, 9, 3, 3, p);
       c.drawCircle(4, -3, 1.5f, p);

@@ -2,16 +2,18 @@
 
 Xem [hiệu chỉnh từ ảnh review và kiểm thử 0.4.0](calibration.md).
 
-## Màn hình Ảnh từ 0.7.0
+## Màn hình Ảnh từ 0.8.0
 
 - Chạm **Ảnh** từ chế độ khác để chuyển chế độ. Khi đang ở **Ảnh**, chạm thêm một lần để mở danh sách xử lý. Chặn khi máy bận hoặc `canColor()` không cho phép. Web và Android cùng bỏ bộ đếm thời gian nhấn giữ.
-- Khay nhanh thay thanh công cụ trên cùng bằng bốn thông số, giữ nguyên chiều cao khung ngắm. Tương phản là `round(recipe[0] × amount)`, bão hòa là `round((recipe[1] − 1) × amount)`. Hai số mô tả hệ số công thức, chưa tính bảo vệ da, nén màu ngoài dải và xử lý riêng của hãng. Sáng và Đậm hiển thị giá trị hai trục của lưới. Trong `presets.json`, mỗi mã màu có 5 mẫu sRGB riêng ở `bands` để nhận diện phong cách. Các mẫu không thay thế LUT khi xuất ảnh.
-- `FrameStyle` lưu theo `frame.<engine>.*`, kế thừa giá trị `border` của phiên bản cũ nếu chưa có dữ liệu riêng. `Shot.Request` giữ bản thiết lập bất biến đến khi ghi xong JPEG. Huy hiệu theo hãng ngay cả khi bỏ màu bằng **Gốc**. Bố cục chỉ viền bỏ toàn bộ phần chú thích.
+- Khi mở bảng màu, thanh trên hiển thị tông sáng, độ bão hòa và ánh sáng. Cường độ chỉ xuất hiện khi chọn một tông. Thanh dưới nhường chỗ cho nút chụp, lưới chấm và hai nút hai bên. Chiều cao của vùng ngắm giữ nguyên. Android cắt bo góc khi vẽ trên `Canvas`, giữ nguyên luồng Camera2 và ảnh lưu. Hai mép trên Android dùng cùng ảnh trực tiếp, web dùng hai mẫu thu nhỏ của tông liền kề.
+- `Look.styleId()` trả về −1 ở Tiêu chuẩn. Chỉnh hai trục trong trạng thái này dùng mức pha 0 để giữ màu nền. `LightTray` lấy một mẫu nhỏ khi mở và có ô màu dự phòng nếu không có ảnh. Bốn mục trong `lights` dùng chung giữa Android và web. Mỗi mục lưu tên, độ lệch tông sáng và độ lệch bão hòa. Tổng từng trục giới hạn ở [−100, 100]. `Look.Library.illuminated` tạo bản riêng cho xem trước và chụp. Không cộng dồn vào các giá trị người dùng đang chỉnh.
+- Chạm tên tông để chọn hãng, chạm cụm số để mở trình chỉnh chi tiết. Vuốt ngang khi mở bảng đổi tông trong cùng hãng. Nút quay lại đóng dải ánh sáng trước, sau đó đóng bảng màu.
+- `FrameStyle` lưu theo `frame.<engine>.*`, kế thừa giá trị `border` của phiên bản cũ nếu chưa có dữ liệu riêng. `Shot.Request` giữ bản thiết lập bất biến đến khi ghi xong JPEG. Huy hiệu theo hãng ngay cả khi chọn **Tiêu chuẩn**. Bố cục chỉ viền bỏ toàn bộ phần chú thích.
 - `FrameDialog` dùng một ảnh nhỏ từ khung ngắm để thử bố cục. Màu và thông số thực tế lấy từ ảnh sau khi chụp. Thanh viền không đọc lại camera hoặc tạo bitmap mới khi kéo. Hai vùng xem trước và JPEG dùng chung phép vẽ trong `FilmPrint`. Trình mô phỏng giữ bản nháp tách biệt tới khi nhấn **Áp dụng**.
 - `Engine.first()`, `owns()` và `step()` quy định năm tông được phép. Thứ tự nhóm trong `presets.json` phải khớp thứ tự `GT, GR, H, V, L`. Khi đọc thiết lập cũ, chỉ dùng màu thuộc đúng nhóm. Mỗi hãng có một bộ thông số lưu riêng cho Ảnh, RICOH GR và XPan. Đổi hãng trong cùng chế độ không cần khởi tạo lại phiên Camera2.
-- `QuickPalette` và `PaletteDialog` dùng chung `FilmCards` và `ColorPad`. Khay chỉ dựng năm thẻ. Lưới chấm cập nhật xem trước khi kéo và lưu khi thả. Khay giữ nguyên kích thước TextureView. `FilmPreview` giữ tối đa năm bảng màu xem trước và một bảng xử lý nền. Mỗi bảng 33³ điểm RGBA 8 bit chiếm khoảng 140 KiB dữ liệu điểm ảnh, chưa tính bộ nhớ của trình điều khiển.
+- `QuickPalette` và `PaletteDialog` dùng chung `ColorPad`. Trình chỉnh nâng cao dùng `FilmCards` để dựng năm thẻ. Lưới chấm cập nhật xem trước khi kéo và lưu khi thả. Khay giữ nguyên kích thước TextureView. `FilmPreview` giữ tối đa năm bảng màu xem trước và một bảng xử lý nền. Mỗi bảng 33³ điểm RGBA 8 bit chiếm khoảng 140 KiB dữ liệu điểm ảnh, chưa tính bộ nhớ của trình điều khiển.
 - `Shot.Request` ghi lại cả cách xử lý và tông màu cùng mức zoom khi gửi yêu cầu chụp. Luồng lưu JPEG đọc cùng dữ liệu này sau khi nhận ảnh. Dữ liệu của từng ống kính, ISO và thời gian phơi vẫn phụ thuộc thông tin Camera2 hoặc EXIF.
-- Kiểm tra trên máy bằng cách chọn **vivo ZEISS**, **V02** ở 65%, sau đó đổi sang **Leica** và trở lại vivo. Xác nhận V02 vẫn ở 65%. Vuốt từ V05 sang V01. Thử chạm đúp lưới và chụp khi bảng màu còn mở ở 0,6×, 1× và 3×. So với **GT + Gốc** và ghi nhận camera vật lý thực tế, thời gian lưu và nhiệt độ.
+- Kiểm tra trên máy bằng cách chọn **vivo ZEISS**, **V02** ở 65%, sau đó đổi sang **Leica** và trở lại vivo. Xác nhận V02 vẫn ở 65%. Vuốt từ V05 sang V01. Thử chạm đúp lưới và chụp khi bảng màu còn mở ở 0,6×, 1× và 3×. So với **GT + Tiêu chuẩn** và ghi nhận camera vật lý thực tế, thời gian lưu và nhiệt độ.
 
 ## Mốc ảnh tự nhiên
 
@@ -34,7 +36,7 @@ Mốc **GT tự nhiên** ưu tiên phép so sánh lặp lại được. Từ 0.3
 ## Tài liệu và tài nguyên
 
 - [GT 8 Pro](https://www.realme.com/cn/realme-gt-8-pro) và [bài đánh giá iXBT](https://www.ixbt.com/mobile/realme-gt8-pro-review.html) là nguồn tham khảo thao tác và bố cục.
-- [OPPO Reno17](https://www.oppo.com/cn/smartphones/series-reno/reno17/#one-live-section-a) mô tả 17 phong cách, vuốt bảng màu cùng chỉnh sáng và đậm. Dự án giữ 5 tông cho mỗi bộ xử lý. Chưa có xác nhận bố cục và số liệu LUMO cho firmware RMX5200 của người dùng.
+- [OPPO Reno17](https://www.oppo.com/cn/smartphones/series-reno/reno17/#one-live-section-a) mô tả 17 phong cách, vuốt bảng màu cùng chỉnh sáng và đậm. Dự án giữ 5 tông cho mỗi bộ xử lý. Bố cục dựa vào bốn ảnh giao diện của người dùng. Không đưa ảnh chụp riêng tư vào kho mã.
 - [ColorOS 17](https://www.coloros.com/version/coloros17/) chưa cung cấp công thức LUT gốc để đối chiếu với các tông C01–C05.
 - [Hassle-Kam-AI](https://github.com/swatker/Hassle-Kam-AI) gợi ý cách chọn tông, chỉnh cường độ, độ sáng và độ đậm, cùng tỉ lệ XPan. Dự án tự viết phần xử lý và giao diện. Không phân phối mã hay tài nguyên trích từ app đó.
 - Font Be Vietnam Pro kèm [giấy phép OFL](../web/static/OFL.txt). Ảnh mẫu theo [giấy phép Unsplash](https://unsplash.com/license) gồm [làng ven biển](https://images.unsplash.com/photo-1516483638261-f4dbaf036963), [chân dung](https://images.unsplash.com/photo-1524504388940-b1c1722653e1) và [phố đêm](https://images.unsplash.com/photo-1542051841857-5f90071e7989).

@@ -11,6 +11,8 @@ final class Look {
     final String[] groups, labels, codes;
     final double[][] coefficients;
     final int[][] bands;
+    final String[] lights = new String[4];
+    final int[] lightTone = new int[4], lightChroma = new int[4];
 
     Library(Context app) throws IOException, JSONException {
       ByteArrayOutputStream stream = new ByteArrayOutputStream();
@@ -20,6 +22,13 @@ final class Look {
         while ((n = in.read(buf)) != -1) stream.write(buf, 0, n);
       }
       JSONObject doc = new JSONObject(new String(stream.toByteArray(), StandardCharsets.UTF_8));
+      JSONArray soft = doc.getJSONArray("lights");
+      for (int i = 0; i < lights.length; i++) {
+        JSONArray item = soft.getJSONArray(i);
+        lights[i] = item.getString(0);
+        lightTone[i] = item.getInt(1);
+        lightChroma[i] = item.getInt(2);
+      }
       JSONArray family = doc.getJSONArray("groups"), styles = doc.getJSONArray("styles");
       if (family.length() != Engine.values().length
           || styles.length() != family.length() * Engine.STYLES)
@@ -41,6 +50,32 @@ final class Look {
       }
     }
 
+    // Use an existing atlas at zero mix so the two axes work without selecting a film.
+    Look standard(Engine engine, int tone, int chroma) {
+      if (tone == 0 && chroma == 0) return null;
+      return new Look(
+          engine.first(), "STD", "Tiêu chuẩn", 0, tone, chroma, coefficients[engine.first()]);
+    }
+
+    // Bake the optional light adjustment into the capture, never into the editable style.
+    Look illuminated(Look selected, Engine engine, int light) {
+      if (light <= 0 || light >= lights.length) return selected;
+      if (styleId(selected) < 0)
+        return new Look(
+            engine.first(),
+            "SL" + light,
+            lights[light],
+            0,
+            lightTone[light] + (selected == null ? 0 : selected.tone),
+            lightChroma[light] + (selected == null ? 0 : selected.chroma),
+            coefficients[engine.first()]);
+      return get(
+          selected.id,
+          selected.amount,
+          selected.tone + lightTone[light],
+          selected.chroma + lightChroma[light]);
+    }
+
     Look get(int i, int value, int tone, int chroma) {
       return new Look(i, codes[i], labels[i], value, tone, chroma, coefficients[i]);
     }
@@ -58,6 +93,10 @@ final class Look {
     this.amount = Math.max(0, Math.min(100, value));
     this.tone = Math.max(-100, Math.min(100, tone));
     this.chroma = Math.max(-100, Math.min(100, color));
+  }
+
+  static int styleId(Look l) {
+    return l == null || "STD".equals(l.code) ? -1 : l.id;
   }
 
   boolean active() {

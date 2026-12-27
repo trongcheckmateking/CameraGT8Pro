@@ -299,7 +299,7 @@ public class CameraTest {
     assertTrue(
         new android.media.ExifInterface(new ByteArrayInputStream(engineBytes))
             .getAttribute("Software")
-            .contains("0.7.0 H"));
+            .contains("0.8.0 H"));
     MediaFiles report = MediaFiles.save(a, "json", out -> out.write("{}".getBytes()));
     assertEquals("{}", results.get(report.uri).toString());
     int n = results.size();
@@ -546,6 +546,8 @@ public class CameraTest {
     profile();
     assertNotNull(a.library);
     assertEquals(25, a.library.codes.length);
+    a.softLight = 1;
+    a.commitLook(a.library.standard(a.engine, 23, -19));
     a.selectEngine(Engine.GR);
     Look style = a.library.get(6, 100, 2, 4);
     assertTrue("GPU preview failed", a.renderLook(style));
@@ -571,6 +573,8 @@ public class CameraTest {
     a.clarity = false;
     a.zoom = 3f;
     a.naturalBaseline();
+    a.restoreProfile();
+    assertEquals(0, a.softLight);
     assertNull(a.applied());
     assertTrue(a.clarity && a.keepBoth && a.reduceEdges && !a.protect);
     assertEquals(1f, a.zoom, .01f);
@@ -579,7 +583,8 @@ public class CameraTest {
 
   void tapPhoto(Engine engine) {
     assertFalse(a.tabs[MainActivity.PHOTO].isLongClickable());
-    assertTrue(a.tabs[MainActivity.PHOTO].performClick());
+    if (a.layout.quick.open) assertTrue(a.layout.quick.title.performClick());
+    else assertTrue(a.tabs[MainActivity.PHOTO].performClick());
     AlertDialog choice = ShadowAlertDialog.getLatestAlertDialog();
     assertNotNull(choice);
     assertTrue(choice.isShowing());
@@ -672,28 +677,29 @@ public class CameraTest {
   @Test
   public void photoQuickPalette() throws Exception {
     profile();
-    render("closed7");
+    render("closed8");
     int height = a.stage.getHeight();
     assertEquals(4, a.layout.bar.getChildCount());
     tapPhoto(Engine.V);
     QuickPalette quick = a.layout.quick;
     assertEquals("V01", a.applied().code);
-    quick.cards.codes[1].performClick();
+    quick.indicators.getChildAt(2).performClick();
     assertEquals("V02", a.applied().code);
     quick.drag(17, -26, true);
-    render("vivo7");
+    render("vivo8");
     assertTrue(quick.metrics.isShown());
     assertFalse(a.layout.bar.isShown());
-    assertEquals("+20", quick.values[0].getText().toString());
-    assertEquals("+17", quick.values[2].getText().toString());
-    assertEquals("-26", quick.values[3].getText().toString());
+    assertEquals("100", quick.values[2].getText().toString());
+    assertEquals("+17", quick.values[0].getText().toString());
+    assertEquals("-26", quick.values[1].getText().toString());
     assertTrue(quick.pad.isShown());
     assertEquals(height, a.stage.getHeight());
     assertTrue(a.shutter.isShown());
-    assertTrue(a.tabs[MainActivity.PHOTO].isShown());
-    assertTrue(a.zoomRow.isShown());
-    assertTrue(a.zoomRow.getBottom() <= quick.tray.getTop());
-    assertTrue(a.zoomRow.getRight() <= a.layout.palette.getLeft());
+    assertFalse(a.tabs[MainActivity.PHOTO].isShown());
+    assertFalse(a.zoomRow.isShown());
+    assertTrue(quick.badge.isShown());
+    assertTrue(a.layout.dock.getBottom() <= quick.tray.getTop());
+    assertEquals(quick.pad.getWidth(), quick.pad.getHeight());
     tapPhoto(Engine.L);
     assertEquals("L01", a.applied().code);
     quick.step(-1);
@@ -713,13 +719,80 @@ public class CameraTest {
   }
 
   @Test
+  public void standardToneDoesNotActivateFilm() throws Exception {
+    profile();
+    QuickPalette quick = a.layout.quick;
+    a.layout.palette.performClick();
+    quick.drag(15, -20, false);
+    quick.drag(15, -20, true);
+    a.restoreProfile();
+    assertEquals(-1, quick.selectedId());
+    assertEquals(0, a.applied().amount);
+    assertEquals(15, a.applied().tone);
+    assertEquals(-20, a.applied().chroma);
+    assertEquals(View.INVISIBLE, quick.strength.getVisibility());
+    assertEquals("Tiêu chuẩn", quick.title.getText().toString());
+    quick.lightButton.performClick();
+    quick.lights.tiles[1].performClick();
+    assertEquals(24, a.applied().tone);
+    assertEquals(1, a.applied().chroma);
+    quick.back();
+    quick.step(1);
+    assertEquals("C01", a.selection().code);
+    assertEquals(View.VISIBLE, quick.strength.getVisibility());
+    quick.reset.performClick();
+    assertNull(a.applied());
+  }
+
+  @Test
+  public void softLightDraftSwitchAndBack() throws Exception {
+    profile();
+    QuickPalette quick = a.layout.quick;
+    a.layout.palette.performClick();
+    render("standard8");
+    assertEquals("Tiêu chuẩn", quick.title.getText().toString());
+    assertEquals(View.INVISIBLE, quick.strength.getVisibility());
+    quick.lightButton.performClick();
+    assertTrue(quick.lights.isShown());
+    quick.lights.tiles[1].performClick();
+    render("soft8");
+    assertTrue(quick.lights.tiles[1].getHeight() > 0);
+    assertTrue(quick.lights.tiles[1].getWidth() > 0);
+    assertNull(a.selection());
+    assertEquals(0, a.applied().amount);
+    assertEquals(9, a.applied().tone);
+    assertEquals(21, a.applied().chroma);
+    a.onBackPressed();
+    assertTrue(quick.open);
+    assertTrue(quick.pad.isShown());
+    quick.step(1);
+    assertEquals("C01", a.applied().code);
+    quick.drag(16, 22, true);
+    assertEquals(25, a.applied().tone);
+    assertEquals(16, a.selection().tone);
+    Shot.Request capture = new Shot.Request(a);
+    a.selectEngine(Engine.V);
+    assertEquals(0, a.softLight);
+    assertEquals(25, capture.look.tone);
+    a.selectEngine(Engine.GT);
+    assertEquals(1, a.softLight);
+    assertEquals(16, a.selection().tone);
+    quick.reset.performClick();
+    assertNull(a.applied());
+    assertEquals(0, a.softLight);
+    quick.back();
+    assertTrue(a.layout.palette.isShown());
+    assertTrue(a.layout.strip.isShown());
+  }
+
+  @Test
   public void photoPaletteGesturesAndGuard() throws Exception {
     profile();
     tapPhoto(Engine.V);
     QuickPalette quick = a.layout.quick;
     render("vivoStart6");
     long t = android.os.SystemClock.uptimeMillis();
-    for (View target : new View[] {a.texture, quick.cards.strip}) {
+    for (View target : new View[] {a.texture, a.texture}) {
       for (int action :
           new int[] {MotionEvent.ACTION_DOWN, MotionEvent.ACTION_MOVE, MotionEvent.ACTION_UP}) {
         MotionEvent event =
@@ -758,10 +831,12 @@ public class CameraTest {
     QuickPalette quick = a.layout.quick;
     for (Engine e : Engine.values()) {
       tapPhoto(e);
-      assertEquals(5, quick.cards.strip.getChildCount());
+      assertEquals(6, quick.indicators.getChildCount());
       for (int i = 0; i < 5; i++) {
         int expected = e.first() + i;
-        assertEquals(a.library.codes[expected], quick.cards.codes[i].getText().toString());
+        assertEquals(
+            a.library.labels[expected],
+            quick.indicators.getChildAt(i + 1).getContentDescription().toString());
         assertEquals(expected, a.applied().id);
         quick.step(1);
       }
@@ -1023,16 +1098,26 @@ public class CameraTest {
         quick.pad.dispatchTouchEvent(event);
         event.recycle();
       }
-      assertEquals("V01", a.applied().code);
-      if (start == 1000) assertTrue(a.applied().chroma < 0 && a.applied().tone > 0);
+      assertEquals(Engine.V, a.engine);
+      assertEquals(-1, quick.selectedId());
+      if (start == 1000) {
+        assertEquals("STD", a.applied().code);
+        assertEquals(0, a.applied().amount);
+        assertTrue(a.applied().chroma < 0 && a.applied().tone > 0);
+      }
     }
-    assertEquals(0, a.applied().tone);
-    assertEquals(0, a.applied().chroma);
+    assertNull(a.applied());
+    assertEquals("00", quick.values[0].getText().toString());
+    assertEquals("00", quick.values[1].getText().toString());
     a.selectMode(MainActivity.GR);
     assertEquals(Engine.GR, a.engine);
     assertEquals("R01", a.applied().code);
     a.selectMode(MainActivity.PHOTO);
     assertEquals(Engine.V, a.engine);
+    assertNull(a.applied());
+    assertEquals(-1, quick.selectedId());
+    a.layout.palette.performClick();
+    quick.step(1);
     assertEquals("V01", a.applied().code);
   }
 

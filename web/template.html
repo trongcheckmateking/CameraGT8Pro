@@ -40,6 +40,11 @@ https://images.unsplash.com/photo-1542051841857-5f90071e7989
 <symbol id="i-pal" viewBox="0 0 24 24"><circle cx="12" cy="8" r="6"/><circle cx="7.7" cy="15.2" r="6"/><circle cx="16.3" cy="15.2" r="6"/></symbol>
 <symbol id="i-compare" viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="16" rx="3"/><path d="M12 2v20"/><path d="M4 7h5v10H4z" fill="currentColor" stroke="none"/></symbol>
 <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M3.5 16v5h17v-5"/></symbol>
+<symbol id="i-return" viewBox="0 0 24 24"><path d="M3 12h18M11 4l-8 8 8 8"/></symbol>
+<symbol id="i-grid" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M9 3v18M15 3v18M3 9h18M3 15h18"/></symbol>
+<symbol id="i-glow" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10.5"/><circle cx="12" cy="12" r="8" fill="#ffffff36" stroke="none"/></symbol>
+<symbol id="i-none" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.5"/><path d="M5.3 5.3 18.7 18.7"/></symbol>
+<symbol id="i-dots" viewBox="0 0 24 24"><g fill="currentColor" stroke="none"><circle cx="5" cy="8.5" r="2.15"/><circle cx="12" cy="8.5" r="2.15"/><circle cx="19" cy="8.5" r="2.15"/><circle cx="5" cy="15.5" r="2.15"/><circle cx="12" cy="15.5" r="2.15"/><circle cx="19" cy="15.5" r="2.15"/></g></symbol>
 </defs></svg>
 <header class="top">
  <div class="brand"><span class="mark"><svg><use href="#i-logo"/></svg></span>NÉT GT</div>
@@ -59,16 +64,24 @@ https://images.unsplash.com/photo-1542051841857-5f90071e7989
      <span class="hole"></span>
      <nav id="tools" aria-label="Công cụ chụp"></nav>
      <div id="metrics" aria-label="Thông số màu">
-      <div>Tương phản<output id="quickContrast"></output></div>
-      <div>Bão hòa<output id="quickSat"></output></div>
-      <div>Sáng<output id="quickTone"></output></div>
-      <div>Đậm<output id="quickChroma"></output></div>
+      <button id="colorBack" aria-label="Quay lại"><svg><use href="#i-return"/></svg></button>
+      <button id="quickEdit" aria-label="Chỉnh màu nâng cao và khung ảnh">
+       <span><output id="quickTone"></output>Tông màu</span>
+       <span><output id="quickChroma"></output>Độ bão hòa</span>
+       <span id="amountStat"><output id="quickValue"></output>Cường độ</span>
+       <span><output id="lightValue"></output>Ánh sáng</span>
+      </button>
      </div>
      <div id="finder">
       <div class="panTitle"><strong>XPan</strong><i></i>65:24 <span>•</span> <button id="stock"></button><button id="panOptions" aria-label="Cài đặt"><svg><use href="#i-menu"/></svg></button></div>
       <div id="view" tabindex="0" role="button" aria-label="Chạm lấy nét, vuốt ngang để đổi chế độ, chụm để zoom">
-       <canvas id="scene"></canvas><canvas id="plain" hidden></canvas>
+       <div id="imageCard"><canvas id="scene"></canvas><canvas id="plain" hidden></canvas></div>
+       <canvas id="leftPeek" class="peek" hidden></canvas><canvas id="rightPeek" class="peek" hidden></canvas>
        <div class="guides" hidden></div><i id="reticle"></i>
+      </div>
+      <div id="lookBadge">
+       <button id="quickLabel" aria-label="Đổi hãng xử lý" aria-live="polite"></button>
+       <div id="indicators" aria-label="Chọn phong cách"></div>
       </div>
       <div id="shade"></div><div id="lights"></div>
       <div id="hint" role="status" hidden></div>
@@ -77,23 +90,9 @@ https://images.unsplash.com/photo-1542051841857-5f90071e7989
       <div id="evbox" hidden><button id="evreset">EV</button><input id="ev" aria-label="Bù sáng" type="range" min="-6" max="6" value="0"><span id="evval">0</span></div>
       <div id="zoomrow"><button id="grpro" hidden><span>Auto</span><span>Pro</span></button>
        <div id="zoom" role="group" aria-label="Tiêu cự"></div>
-       <button id="looks" aria-label="Bảng màu" aria-controls="quick" aria-expanded="false"><svg><use href="#i-pal"/></svg><span>Màu</span></button></div>
-      <section id="quick" aria-label="Chọn nhanh màu ảnh" hidden>
-       <div class="quickHeader"><button id="quickOriginal">Gốc</button>
-        <strong id="quickLabel" aria-live="polite"></strong>
-        <button id="quickEdit" aria-label="Chỉnh sáng, độ đậm và khung ảnh">Thêm ›</button>
-       </div>
-       <div id="quickCards"></div>
-       <div class="quickTones">
-        <div id="quickPad" class="tonePad" aria-label="Kéo ngang chỉnh độ đậm, dọc chỉnh độ sáng. Chạm đúp để đặt lại."><i></i></div>
-        <div class="quickMix">
-         <button id="quickFrame" aria-haspopup="dialog">Khung ảnh ›</button>
-         <label for="quickAmount">Cường độ <output id="quickValue"></output></label>
-         <input type="range" id="quickAmount" min="0" max="100" aria-label="Cường độ màu">
-        </div>
-       </div>
-      </section>
-      <div id="rail"><div id="modes"></div></div>
+       <button id="quickFrame" aria-label="Khung ảnh" aria-haspopup="dialog"><svg><use href="#i-art"/></svg></button>
+       <button id="looks" aria-label="Bảng màu" aria-controls="quick" aria-expanded="false"><i></i></button>
+      </div>
      </div>
      <div class="dock">
       <button id="closePan" aria-label="Thoát XPan"><svg><use href="#i-close"/></svg></button>
@@ -102,6 +101,21 @@ https://images.unsplash.com/photo-1542051841857-5f90071e7989
       <button id="shutter" aria-label="Chụp thử"><i></i></button>
       <button id="flip" aria-label="Đổi camera"><svg><use href="#i-flip"/></svg></button>
      </div>
+     <div id="rail"><div id="modes"></div></div>
+     <section id="quick" aria-label="Bảng màu" hidden>
+      <div id="quickTones">
+       <button id="quickOriginal"><i><svg><use href="#i-reset"/></svg></i>Đặt lại</button>
+       <div class="padStack">
+        <div id="quickPad" class="tonePad" aria-label="Kéo ngang chỉnh bão hòa, dọc chỉnh tông sáng. Chạm đúp để đặt lại."><b aria-hidden="true"></b><i></i></div>
+        <input type="range" id="quickAmount" min="0" max="100" aria-label="Cường độ màu">
+       </div>
+       <button id="softToggle" aria-label="Ánh sáng mềm mại" aria-expanded="false"><i><svg><use href="#i-glow"/></svg></i>Ánh sáng</button>
+      </div>
+      <div id="softPanel" hidden>
+       <button id="softTitle" aria-label="Đóng lựa chọn ánh sáng">Ánh sáng mềm mại</button>
+       <div id="softList" aria-label="Chọn ánh sáng"></div>
+      </div>
+     </section>
      <div class="nav"></div>
      <div id="popup" hidden><section role="dialog" aria-modal="true" aria-labelledby="ptitle">
       <div id="phead"><h3 id="ptitle"></h3><button id="shutpop" aria-label="Đóng"><svg><use href="#i-close"/></svg></button></div><div id="content"></div></section></div>
@@ -132,7 +146,7 @@ https://images.unsplash.com/photo-1542051841857-5f90071e7989
    </div>
    <div id="samples"><div class="caption">Ảnh mô phỏng<button id="info" aria-label="Về ảnh và bảng màu"><svg><use href="#i-info"/></svg></button></div>
    <div id="samplelist"></div></div>
-   <p class="help">Chạm lại <b>Ảnh</b> để chọn hãng. Vuốt ngang trên ảnh hoặc dải màu để đổi phong cách. Chạm đúp ô màu để đặt lại sáng và đậm.</p>
+   <p class="help">Chạm lại <b>Ảnh</b> để chọn hãng. Vuốt trên khung ngắm để đổi tông. Chạm thanh thông số để mở chỉnh màu nâng cao.</p>
   </div>
   <div class="actions"><button id="ab" class="linebtn"><svg><use href="#i-compare"/></svg>Giữ xem gốc</button>
   <button class="black" id="copy"><svg><use href="#i-copy"/></svg>Sao chép mã</button></div>

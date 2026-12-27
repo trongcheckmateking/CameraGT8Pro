@@ -42,7 +42,7 @@ function chooseEngine(n) {
   saveProfile();
   profiles.set(profileName(), n);
   restoreProfile();
-  if (s.id < 0) s = init(engine, engine * 5);
+  if (s.id < 0 && !s.tone && !s.chroma) s = { ...init(engine, engine * 5), light: s.light };
   swatches();
   sync();
   paint();
@@ -141,48 +141,153 @@ function quickPalette(on) {
   $("screen").classList.toggle("choosing", on);
   show($("quick"), on);
   show($("styleInfo"), on);
-  $(on ? "quickCards" : "filmHome").append($("filmStrip"));
   for (const id of ["looks", "open-editor"]) $(id).setAttribute("aria-expanded", String(on));
-  q("#looks span").textContent = on ? "Xong" : "Màu";
+  $("view").setAttribute(
+    "aria-label",
+    on ? "Vuốt ngang đổi màu, chạm lấy nét" : "Chạm lấy nét, vuốt ngang đổi chế độ, chụm để zoom",
+  );
+  openLights(false);
   syncQuick();
-  if (on)
+  if (on) {
+    drawSides();
     animate(
       $("quick"),
       [
-        { opacity: 0, transform: "translateY(9px)" },
+        { opacity: 0, transform: "translateY(8px)" },
         { opacity: 1, transform: "translateY(0)" },
       ],
-      175,
+      185,
     );
+  }
+}
+function backPalette() {
+  if (!$("softPanel").hidden) openLights(false);
+  else quickPalette(false);
+}
+// The outer slivers are the neighboring colors, evaluated on the small sample only.
+function drawSides() {
+  if (!source) return;
+  const ids = styleIds();
+  for (const [id, n] of [
+    ["leftPeek", -1],
+    ["rightPeek", 1],
+  ]) {
+    const el = $(id);
+    const style = ids[(ids.indexOf(s.id) + n + ids.length) % ids.length];
+    const k = [sourceNo, style, s.light].join("/");
+    show(el, n > 0 || s.id >= 0);
+    if (el.hidden || el.dataset.generation === k) continue;
+    el.dataset.generation = k;
+    const [, t, c] = lights[s.light];
+    draw(el, source.small, style, 100, t, c);
+  }
 }
 function syncQuick() {
   if (!quickOpen()) return;
   const ids = styleIds();
   $("engineName").textContent = engines[engine][0];
-  $("engineRange").textContent = styles[ids[0]][0] + " – " + styles[ids[4]][0];
   $("engineDesc").textContent = engines[engine][1];
-  $("quickLabel").textContent = engines[engine][0] + " · " + (s.id < 0 ? "Gốc" : name());
-  $("quickAmount").value = s.id < 0 ? 0 : s.amount;
-  $("quickValue").textContent = s.id < 0 ? "—" : s.amount + "%";
-  const recipe = styles[s.id];
-  const readings = [
-    recipe ? Math.round(recipe[2] * s.amount) : 0,
-    recipe ? Math.round((recipe[3] - 1) * s.amount) : 0,
-    s.tone,
-    s.chroma,
-  ];
-  all("#metrics output").forEach((out, i) => {
-    const value = readings[i];
-    out.textContent = (value > 0 ? "+" : "") + value;
-    out.style.setProperty("--value", clamp(50 + value / 2, 0, 100) + "%");
+  $("engineRange").textContent = styles[ids[0]][0] + " – " + styles[ids[4]][0];
+  const standard = s.id < 0;
+  const label = standard ? "Tiêu chuẩn" : name();
+  if ($("quickLabel").textContent !== label) {
+    $("quickLabel").textContent = label;
+    $("quickLabel").setAttribute("aria-label", label + ", chọn hãng xử lý");
+    animate($("quickLabel"), [{ opacity: 0.25 }, { opacity: 1 }], 160);
+  }
+  $("quickAmount").value = s.amount;
+  $("quickAmount").style.visibility = standard ? "hidden" : "visible";
+  show($("amountStat"), !standard);
+  $("quickValue").textContent = s.amount;
+  $("lightValue").textContent = lights[s.light][0];
+  const signed = (n) => (n === 0 ? "00" : n > 0 ? "+" + n : String(n));
+  $("quickTone").textContent = signed(s.tone);
+  $("quickChroma").textContent = signed(s.chroma);
+  active($("softToggle"), s.light !== 0);
+  $("quickOriginal").disabled = standard && !s.light && !s.tone && !s.chroma;
+  $("quickPad").style.setProperty("--tint", standard ? "#595450" : "#" + bands[key()].split(" ")[1]);
+  for (const [i, b] of all("#indicators button").entries()) {
+    const id = i === 0 ? -1 : ids[i - 1];
+    b.dataset.look = id;
+    b.title = id < 0 ? "Tiêu chuẩn" : styles[id][0] + " · " + styles[id][1];
+    b.setAttribute("aria-label", b.title);
+    active(b, id === s.id);
+  }
+  all("#softList button").forEach((b, i) => active(b, i === s.light));
+}
+function openLights(open) {
+  show($("softPanel"), open);
+  show($("quickTones"), !open);
+  $("softToggle").setAttribute("aria-expanded", String(open));
+  if (open) {
+    lightSamples();
+    const row = $("softList");
+    row.scrollLeft = s.light * row.children[0].offsetWidth;
+  }
+}
+function lightSamples() {
+  if (!source || $("softPanel").hidden) return;
+  const stamp = [sourceNo, engine, s.id, s.amount, s.tone, s.chroma].join("/");
+  if ($("softList").dataset.stamp === stamp) return;
+  $("softList").dataset.stamp = stamp;
+  all("#softList button").forEach((b, i) => {
+    if (!i) return;
+    const [, t, c] = lights[i];
+    draw(
+      b.querySelector("canvas"),
+      source.tile,
+      s.id,
+      s.amount,
+      clamp(s.tone + t, -100, 100),
+      clamp(s.chroma + c, -100, 100),
+    );
   });
-  $("quickAmount").style.setProperty("--pos", $("quickAmount").value + "%");
 }
 function setupQuick() {
-  listen("quickOriginal", () => pick(-1));
+  listen("quickOriginal", () => {
+    if (!busy()) {
+      s.light = 0;
+      pick(-1);
+    }
+  });
   listen("quickEdit", () => editor(true));
+  listen("colorBack", backPalette);
+  listen("quickLabel", () => {
+    openLights(false);
+    enginePicker();
+  });
+  listen("softToggle", () => openLights(true));
+  listen("softTitle", () => openLights(false));
+  for (let slot = 0; slot < 6; slot++)
+    button($("indicators"), "", () => {
+      if (!busy()) pick(slot === 0 ? -1 : styleIds()[slot - 1]);
+    });
+  const row = $("softList");
+  function applyLight(index) {
+    if (index === s.light || busy() || $("softPanel").hidden || !lights[index]) return;
+    s.light = index;
+    sync();
+    paint();
+  }
+  lights.forEach(([title], i) => {
+    const b = button(row, title, () => {
+      applyLight(i);
+      row.scrollTo({ left: i * b.offsetWidth, behavior: reduced.matches ? "instant" : "smooth" });
+    });
+    const sample = document.createElement("i");
+    if (i) sample.append(document.createElement("canvas"));
+    else sample.innerHTML = icon("none");
+    b.prepend(sample);
+  });
+  let snap;
+  row.onscroll = () => {
+    clearTimeout(snap);
+    snap = setTimeout(() => {
+      if (!$("softPanel").hidden) applyLight(Math.round(row.scrollLeft / row.children[0].offsetWidth));
+    }, 135);
+  };
   $("quickAmount").oninput = (e) => {
-    if (s.id < 0) s.id = engine * 5;
+    if (s.id < 0 || busy()) return;
     s.amount = Number(e.target.value);
     sync();
     paint(true);

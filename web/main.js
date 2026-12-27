@@ -26,14 +26,14 @@ const nav = [
   ["land", "Phong cảnh", "风光"],
   ["video", "Video", "视频"],
   ["photo", "Ảnh", "照片"],
-  ["people", "Chân dung", "人像"],
   ["gr", "RICOH GR", "理光GR"],
+  ["people", "Chân dung", "人像"],
   ["xpan", "XPan", "XPan"],
   ["high", "Hi-Res", "高像素"],
   ["more", "Thêm", "更多"],
 ];
 const modeName = () => nav.find((x) => x[0] === mode)?.[cn ? 2 : 1] || "XPan";
-const init = (bank = 0, id = -1) => ({ id, bank, amount: 100, tone: 0, chroma: 0 });
+const init = (bank = 0, id = -1) => ({ id, bank, amount: 100, tone: 0, chroma: 0, light: 0 });
 let s = init(),
   mode = "photo",
   sc = 0,
@@ -119,9 +119,17 @@ function fit() {
   sh.style.height = h + "px";
   const H = m ? h : 849;
   scn.style.height = H + "px";
-  scn.style.setProperty("--upper", (m ? clamp((H - 598) * 0.29 + 42, 48, 90) : 105) + "px");
-  scn.style.setProperty("--lower", (m ? clamp((H - 578) * 0.27 + 84, 91, 144) : 138) + "px");
-  scn.style.setProperty("--pad", (m ? Math.max(0, Math.min(12, (H - 670) / 8)) : 22) + "px");
+  const room = H - (m ? 0 : 22);
+  const fixed = mode === "photo" && ratio === 0;
+  const finderHeight = Math.min(390, room - 252);
+  const spare = room - finderHeight;
+  const below = fixed ? clamp(spare * 0.595, 190, 290) : clamp(room * 0.302, 190, 258);
+  const above = fixed ? spare - below : clamp(room * 0.11, 62, 104);
+  scn.style.setProperty("--upper", above + "px");
+  scn.style.setProperty("--lower", below + "px");
+  scn.style.setProperty("--aim", Math.max(32, above * 0.415) + "px");
+  scn.style.setProperty("--trigger", clamp(below * 0.306, 62, 74) + "px");
+  scn.style.setProperty("--tile", clamp((below - 94) * 0.69, 76, 108) + "px");
   const asp = mode === "video" ? 9 / 16 : mode === "gr" ? 2 / 3 : [0, 3 / 4, 1, 9 / 16][ratio];
   const fh = $("finder").clientHeight,
     hh = asp ? Math.min(fh, 390 / asp) : fh,
@@ -129,6 +137,7 @@ function fit() {
   $("view").style.inset = (fh - hh) * 0.5 + "px auto auto " + (390 - ww) * 0.5 + "px";
   $("view").style.width = ww + "px";
   $("view").style.height = hh + "px";
+  scn.style.setProperty("--inset", Math.max(0, (fh - hh) * 0.5) + "px");
   center();
 }
 function editor(on, sample = false) {
@@ -213,7 +222,17 @@ function draw(c, from, id, amt, tone, chroma) {
 function paint(low = false) {
   if (!source) return;
   clearTimeout(refreshTimer);
-  draw($("scene"), low ? source.small : source.big, s.id, s.amount, s.tone, s.chroma);
+  const [, t, c] = lights[s.light];
+  draw(
+    $("scene"),
+    low ? source.small : source.big,
+    s.id,
+    s.amount,
+    clamp(s.tone + t, -100, 100),
+    clamp(s.chroma + c, -100, 100),
+  );
+  if (!low && quickOpen()) drawSides();
+  if (!low) lightSamples();
   if (low) refreshTimer = setTimeout(() => paint(), 102);
 }
 function tile(i) {
@@ -284,7 +303,7 @@ function sync() {
     $(out).textContent = (s[id] > 0 && id !== "amount" ? "+" : "") + s[id] + (id === "amount" ? "%" : "");
     $(id).style.setProperty("--pos", (id === "amount" ? s[id] : 50 + s[id] / 2) + "%");
   }
-  const on = (s.id >= 0 && s.amount > 0) || s.tone || s.chroma;
+  const on = (s.id >= 0 && s.amount > 0) || s.tone || s.chroma || s.light;
   $("lookTag").textContent = engines[engine][0] + " · " + (s.id >= 0 ? key() : "Gốc");
   show($("lookTag"), !!on && mode !== "gr");
   $("looks").classList.toggle("active", !!on);
@@ -292,7 +311,7 @@ function sync() {
 }
 for (let id of ["amount", "tone", "chroma"]) {
   $(id).oninput = (e) => {
-    if (s.id < 0) {
+    if (s.id < 0 && id === "amount") {
       s.id = s.bank * 5;
     }
     s[id] = Number(e.target.value);
@@ -332,6 +351,8 @@ listen("copy", async () => {
     s.tone +
     " · Độ đậm " +
     s.chroma +
+    " · Ánh sáng " +
+    lights[s.light][0] +
     " · " +
     (mode === "gr" ? zoom + " mm" : zoom + "×") +
     " · EV " +
@@ -400,7 +421,7 @@ $("file").onchange = (e) => {
 };
 function transform() {
   const v = mode === "gr" ? zoom / 28 : front ? zoom : zoom < 1 ? 1 + (zoom - 0.6) * 0.475 : 1.19 * zoom;
-  for (let c of [$("scene"), $("plain")]) {
+  for (let c of [$("scene"), $("plain"), $("leftPeek"), $("rightPeek")]) {
     c.style.transformOrigin = sc === 1 ? "50% 17%" : "50% 50%";
     c.style.transform = "scale(" + (front ? -v : v) + "," + v + ")";
     c.style.filter = "brightness(" + Math.pow(2, ex / 4.5) + ")";
@@ -549,7 +570,14 @@ function tools() {
       },
       flash !== 0,
     ).classList.toggle("off", !flash);
-  const ev = () => act("evbtn", "Bù sáng", '<span class="frameicon">EV</span>', toggleEV, ex !== 0);
+  const ev = () =>
+    act(
+      "evbtn",
+      "Bù sáng",
+      mode === "photo" ? "<small>EV</small> " + (ex / 3).toFixed(1) : '<span class="frameicon">EV</span>',
+      toggleEV,
+      ex !== 0,
+    );
   const menu = () => act("menu", "Tùy chọn", icon("menu"), settings);
   if (mode === "high") {
     act("mp", "Độ phân giải", '<span class="mp">' + resolution + "<small>MP</small></span>", () => {
@@ -560,6 +588,33 @@ function tools() {
     return;
   }
   bolt();
+  if (mode === "photo") {
+    act(
+      "livePhoto",
+      "Ảnh động mô phỏng",
+      icon("live"),
+      () => {
+        live = !live;
+        tools();
+        tips((live ? "Bật" : "Tắt") + " ảnh động · Mô phỏng");
+      },
+      live,
+    ).classList.toggle("off", !live);
+    ev();
+    act(
+      "toggleGrid",
+      "Lưới 3 × 3",
+      icon("grid"),
+      () => {
+        grid = !grid;
+        show(q(".guides"), grid);
+        tools();
+      },
+      grid,
+    );
+    act("menu", "Tùy chọn", icon("dots"), settings);
+    return;
+  }
   if (mode === "gr")
     act(
       "raw",
@@ -622,6 +677,7 @@ function render() {
   $("flip").disabled = busy();
   $("album").disabled = busy();
   show($("looks"), !vid && mode !== "high");
+  show($("quickFrame"), mode === "photo");
   show($("full"), gr);
   show($("grpro"), gr);
   all("#grpro span").forEach((b, i) => b.classList.toggle("selected", i === Number(pro)));
@@ -679,11 +735,13 @@ function settings() {
   if (!["video", "high", "gr", "xpan"].includes(mode))
     line("Ảnh động", live ? "Bật" : "Tắt", () => {
       live = !live;
+      tools();
       settings();
     });
   line("Lưới 3 × 3", grid ? "Bật" : "Tắt", () => {
     grid = !grid;
     show(q(".guides"), grid);
+    tools();
     settings();
   });
   line("Hẹn giờ", delay ? delay + " giây" : "Tắt", () => {
@@ -777,6 +835,7 @@ function capture(sec) {
       engines[engine][0] +
       " · " +
       name() +
+      (s.light ? " · " + lights[s.light][0] : "") +
       " · " +
       (mode === "gr" ? zoom + " mm" : zoom + "×") +
       (sec ? " · " + sec : "");
@@ -864,7 +923,18 @@ function distance() {
   return Math.hypot(q.x - p.x, q.y - p.y);
 }
 function shift(dir) {
-  if (quickOpen()) return moveColor(dir);
+  if (quickOpen()) {
+    moveColor(dir);
+    animate(
+      $("imageCard"),
+      [
+        { transform: "translateX(" + dir * 13 + "px)", opacity: 0.76 },
+        { transform: "translateX(0)", opacity: 1 },
+      ],
+      160,
+    );
+    return;
+  }
   const i = nav.findIndex((x) => mode === x[0]);
   if (mode === "xpan") return;
   if (i < 0) return change("photo");
@@ -987,7 +1057,8 @@ function reset() {
   s = init();
   tiles.clear();
   mode = "photo";
-  pinned = front = cn = grid = live = sport = pro = raw = false;
+  pinned = front = cn = live = sport = pro = raw = false;
+  grid = true;
   flash = delay = ex = ratio = snap = 0;
   zoom = 1;
   quality = "4K";
@@ -1017,7 +1088,7 @@ window.addEventListener("keydown", (e) => {
     if (ed()) editor(false);
     else if (!$("popup").hidden) close();
     else if (!$("evbox").hidden) show($("evbox"), false);
-    else if (quickOpen()) quickPalette(false);
+    else if (quickOpen()) backPalette();
     else solo(false);
     return;
   }
@@ -1032,6 +1103,7 @@ setupStudio();
 setupStrip();
 reset();
 const query = new URLSearchParams(location.search);
+if (query.get("camera") === "1") document.body.classList.add("cameraOnly");
 if (query.get("mode") === "xpan") change("xpan");
 if (query.get("mode") === "gr") change("gr");
 const selectedEngine = Number(query.get("engine"));
@@ -1045,4 +1117,5 @@ if (
 const selectedLook = styles.findIndex((r) => r[0] === query.get("look"));
 if (selectedLook >= 0) pick(selectedLook);
 if (query.get("palette") === "1" && mode !== "xpan") quickPalette(true);
+if (query.get("soft") === "1" && quickOpen()) openLights(true);
 document.fonts.ready.then(fit);

@@ -218,6 +218,7 @@ public final class MainActivity extends Activity implements TextureView.SurfaceT
   final FilmPreview previewEffect = new FilmPreview();
   Look.Library library;
   Look chosen;
+  int softLight;
   Engine engine = Engine.GT;
 
   void chooseEngine() {
@@ -272,6 +273,9 @@ public final class MainActivity extends Activity implements TextureView.SurfaceT
 
   Look readLook(String key, int def) {
     int id = prefs.getInt(key + "Id", def);
+    if (id == -1 && key.equals(colorKey()))
+      return library.standard(
+          engine, prefs.getInt(key + "Tone", 0), prefs.getInt(key + "Chroma", 0));
     if (id < 0 || id >= library.codes.length) return null;
     return library.get(
         id,
@@ -307,6 +311,8 @@ public final class MainActivity extends Activity implements TextureView.SurfaceT
             : mode == XPAN ? Engine.H.ordinal() : prefs.getInt("engine", 0);
     engine = Engine.at(prefs.getInt(profileKey() + ".engine", baseline));
     printStyle = FrameStyle.read(prefs, engine);
+    softLight =
+        Math.max(0, Math.min(library.lights.length - 1, prefs.getInt(colorKey() + "Light", 0)));
     chosen = savedStyle(false);
   }
 
@@ -315,6 +321,8 @@ public final class MainActivity extends Activity implements TextureView.SurfaceT
     if (engine == next && chosen != null) return;
     engine = next;
     printStyle = FrameStyle.read(prefs, engine);
+    softLight =
+        Math.max(0, Math.min(library.lights.length - 1, prefs.getInt(colorKey() + "Light", 0)));
     commitLook(savedStyle(true));
   }
 
@@ -329,7 +337,8 @@ public final class MainActivity extends Activity implements TextureView.SurfaceT
     prefs
         .edit()
         .putInt(profileKey() + ".engine", engine.ordinal())
-        .putInt(key + "Id", next == null ? -1 : next.id)
+        .putInt(key + "Id", Look.styleId(next))
+        .putInt(key + "Light", softLight)
         .putInt(key + "Mix", next == null ? 100 : next.amount)
         .putInt(key + "Tone", next == null ? 0 : next.tone)
         .putInt(key + "Chroma", next == null ? 0 : next.chroma)
@@ -346,8 +355,9 @@ public final class MainActivity extends Activity implements TextureView.SurfaceT
   }
 
   Look applied() {
-    Look l = selection();
-    return canColor() && l != null && l.active() ? l : null;
+    if (!canColor()) return null;
+    Look l = library.illuminated(selection(), engine, softLight);
+    return l != null && l.active() ? l : null;
   }
 
   boolean renderLook(Look look) {
@@ -372,8 +382,8 @@ public final class MainActivity extends Activity implements TextureView.SurfaceT
     highRes = false;
     torch = false;
     chosen = null;
+    softLight = 0;
     engine = Engine.GT;
-    prefs.edit().putInt("normal.engine", 0).putInt(colorKey() + "Id", -1).apply();
     adapt = Optics.Light.AUTO;
     detail = false;
     setPrintStyle(FrameStyle.read(prefs, engine).paper(0));
@@ -394,7 +404,7 @@ public final class MainActivity extends Activity implements TextureView.SurfaceT
         .putBoolean("both", true)
         .putBoolean("edges", true)
         .apply();
-    refresh();
+    commitLook(null);
     configure();
     say("GT tự nhiên · 1×, EV 0 · Giữ thêm ảnh gốc khi chỉnh");
   }
@@ -456,7 +466,7 @@ public final class MainActivity extends Activity implements TextureView.SurfaceT
   @Override
   public void onBackPressed() {
     if (layout.quick.open) {
-      layout.quick.close();
+      layout.quick.back();
       return;
     }
     if (mode == XPAN) {
@@ -847,6 +857,10 @@ public final class MainActivity extends Activity implements TextureView.SurfaceT
     exposure.setMax(r.getUpper() - r.getLower());
     exposure.setProgress(ev - r.getLower());
     exposure.setEnabled(vendor == null && !manual() && !busy && exposure.getMax() > 0);
+    layout.exposureButton.setText(
+        manual()
+            ? "M"
+            : "EV  " + (step == null || ev == 0 ? "0.0" : fmt("%+.1f", ev * step.floatValue())));
     evLabel.setText(
         autoEv != 0 && step != null
             ? fmt("A %+.1f", autoEv * step.floatValue())
@@ -918,7 +932,7 @@ public final class MainActivity extends Activity implements TextureView.SurfaceT
         item.setOnClickListener(v -> grTap(focal, android.os.SystemClock.uptimeMillis()));
         zoomRow.addView(item, lp(74, 40, 0));
       }
-      zoomRow.setVisibility(View.VISIBLE);
+      zoomRow.setVisibility(layout.quick.open ? View.INVISIBLE : View.VISIBLE);
       return;
     }
     List<Float> list = new ArrayList<>();
@@ -941,7 +955,10 @@ public final class MainActivity extends Activity implements TextureView.SurfaceT
       zoomValue = label(ratio(zoom), 13, LIME);
       zoomRow.addView(zoomValue, lp(cell + 10, 40, 0));
     }
-    zoomRow.setVisibility(zoomRange.getUpper() > zoomRange.getLower() ? View.VISIBLE : View.GONE);
+    zoomRow.setVisibility(
+        zoomRange.getUpper() > zoomRange.getLower()
+            ? (layout.quick.open ? View.INVISIBLE : View.VISIBLE)
+            : View.GONE);
   }
 
   void grTap(int focal, long now) {

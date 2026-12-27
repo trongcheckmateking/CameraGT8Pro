@@ -10,7 +10,7 @@ import android.widget.*;
 /** View hierarchy only. Camera lifecycle and request state stay with the activity. */
 final class CameraUi {
   final MainActivity a;
-  final int[] order = {NIGHT, VIDEO, PHOTO, PEOPLE, GR, XPAN, PRO};
+  final int[] order = {NIGHT, VIDEO, PHOTO, GR, PEOPLE, XPAN, PRO};
   LinearLayout controls, bar, dock, rail;
   TextView fire, paper;
 
@@ -44,7 +44,7 @@ final class CameraUi {
 
   HorizontalScrollView strip;
   Glyph lamp;
-  TextView palette;
+  Glyph palette, frameButton;
   QuickPalette quick;
   TextView exposureButton;
   boolean expanded;
@@ -68,17 +68,20 @@ final class CameraUi {
           v.setPadding(in.left, Math.max(a.dp(22), in.top), in.right, in.bottom);
           return i;
         });
+    int screen = a.getResources().getConfiguration().screenHeightDp;
+    int top = screen < 680 ? 64 : screen < 790 ? 76 : Math.min(144, screen - 718);
     bar = a.line(false);
+    bar.setPadding(a.dp(14), 0, a.dp(14), a.dp(8));
     lamp = new Glyph(a, LIGHT, "Đèn liên tục");
     lamp.setOnClickListener(v -> a.toggleLight());
-    exposureButton = a.label("EV", 13, INK);
+    exposureButton = a.label("EV  0.0", 12, INK);
     exposureButton.setOnClickListener(
         v -> {
           expanded = !expanded;
           sync();
         });
     a.grid = new Glyph(a, GRID, "Lưới căn ảnh");
-    a.grid.setSelected(a.prefs.getBoolean("grid", false));
+    a.grid.setSelected(a.prefs.getBoolean("grid", true));
     a.grid.setOnClickListener(
         v -> {
           v.setSelected(!v.isSelected());
@@ -93,8 +96,22 @@ final class CameraUi {
     a.camName.setOnClickListener(v -> a.chooseCamera());
     a.tune = new Glyph(a, MENU, "Tùy chỉnh");
     a.tune.setOnClickListener(v -> a.options());
-    for (View v : new View[] {lamp, exposureButton, a.grid, a.tune}) bar.addView(v, a.lp(0, 54, 1));
-    root.addView(bar, a.lp(-1, 68, 0));
+    LinearLayout left = a.line(false);
+    left.setBackground(a.bg(0xff0d0d0d, 25));
+    Glyph lens = new Glyph(a, LENS, "Chọn ống kính");
+    lens.setOnClickListener(v -> a.chooseCamera());
+    left.addView(lamp, a.lp(38, 40, 0));
+    left.addView(lens, a.lp(36, 40, 0));
+    left.addView(exposureButton, a.lp(60, 40, 0));
+    bar.addView(left, a.lp(-2, 40, 0));
+    bar.addView(new View(a), a.lp(0, -1, 1));
+    for (View button : new View[] {a.grid, a.tune}) {
+      button.setBackground(a.bg(0xff0d0d0d, 24));
+      LinearLayout.LayoutParams params = a.lp(40, 40, 0);
+      params.leftMargin = a.dp(10);
+      bar.addView(button, params);
+    }
+    root.addView(bar, a.lp(-1, top, 0));
     a.stage =
         new FrameLayout(a) {
           // Set both dimensions before measuring the TextureView. Changing them in onLayout
@@ -134,7 +151,28 @@ final class CameraUi {
     settings.setOnClickListener(v -> a.options());
     for (View item : new View[] {close, settings, fire, paper, last})
       rail.addView(item, item == fire ? a.lp(68, 68, 0) : a.lp(-1, 0, 1));
-    a.frame = new FrameLayout(a);
+    a.frame =
+        new FrameLayout(a) {
+          final Path panels = new Path();
+
+          @Override
+          protected void dispatchDraw(Canvas c) {
+            if (quick == null || !quick.open) {
+              super.dispatchDraw(c);
+              return;
+            }
+            int w = getWidth(), h = getHeight(), gap = a.dp(6), side = a.dp(15), r = a.dp(17);
+            panels.rewind();
+            panels.addRoundRect(side, 0, w - side, h, r, r, Path.Direction.CW);
+            if (quick.selectedId() >= 0)
+              panels.addRoundRect(-w, 0, side - gap, h, r, r, Path.Direction.CW);
+            panels.addRoundRect(w - side + gap, 0, 2 * w, h, r, r, Path.Direction.CW);
+            c.save();
+            c.clipPath(panels);
+            super.dispatchDraw(c);
+            c.restore();
+          }
+        };
     a.stage.addView(a.frame, a.overlay(-1, -1, Gravity.CENTER, 0));
     a.texture = new TextureView(a);
     a.texture.setSurfaceTextureListener(a);
@@ -161,19 +199,23 @@ final class CameraUi {
     a.message.setOnClickListener(v -> a.retry());
     a.stage.addView(a.message, a.overlay(-2, -2, Gravity.CENTER, 18));
     a.zoomRow = a.line(false);
-    a.zoomRow.setBackground(a.bg(0x70000000, 28));
+    a.zoomRow.setBackgroundColor(Color.TRANSPARENT);
     a.zoomRow.setPadding(a.dp(3), a.dp(3), a.dp(3), a.dp(3));
     a.stage.addView(a.zoomRow, a.overlay(-2, 46, Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL, 16));
-    palette = a.chip("Màu", INK, 0xc0151515);
-    palette.setPadding(0, 0, 0, 0);
-    palette.setContentDescription("Mở bảng màu");
+    palette = new Glyph(a, PALETTE, "Mở bảng màu");
     palette.setOnClickListener(v -> a.showLooks());
-    FrameLayout.LayoutParams colorPosition = a.overlay(54, 44, Gravity.BOTTOM | Gravity.END, 8);
-    colorPosition.bottomMargin = a.dp(16);
-    a.stage.addView(palette, colorPosition);
+    frameButton = new Glyph(a, FRAME, "Khung ảnh");
+    frameButton.setOnClickListener(v -> a.chooseBorder());
+    for (Glyph icon : new Glyph[] {palette, frameButton}) {
+      icon.setBackground(a.bg(0x88060606, 24));
+      FrameLayout.LayoutParams pos =
+          a.overlay(40, 40, Gravity.BOTTOM | (icon == palette ? Gravity.END : Gravity.START), 16);
+      pos.bottomMargin = a.dp(17);
+      a.stage.addView(icon, pos);
+    }
     quick = new QuickPalette(a);
-    root.addView(quick.metrics, 1, a.lp(-1, 68, 0));
-    a.stage.addView(quick.tray, a.overlay(-1, quick.height, Gravity.BOTTOM, 0));
+    root.addView(quick.metrics, 1, a.lp(-1, top, 0));
+    a.frame.addView(quick.badge, a.overlay(-2, -2, Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL, 5));
     controls = a.line(false);
     controls.setPadding(a.dp(14), 0, a.dp(12), 0);
     a.hud = a.label("ISO —", 12, INK);
@@ -232,7 +274,8 @@ final class CameraUi {
             else if (a.canColor()) a.chooseEngine();
             else a.say("Chọn JPEG thường để dùng màu");
           });
-      t.setMinWidth(a.dp(66));
+      t.setAllCaps(true);
+      t.setMinWidth(a.dp(76));
       t.setPadding(a.dp(8), 0, a.dp(8), 0);
       tabs.addView(t, a.lp(-2, 48, 0));
     }
@@ -243,7 +286,7 @@ final class CameraUi {
           if (tabs.getPaddingLeft() != margin) tabs.setPadding(margin, 0, margin, 0);
           strip.post(this::center);
         });
-    root.addView(strip, a.lp(-1, 50, 0));
+
     dock = a.line(false);
     a.album = new Glyph(a, OPEN, "Mở ảnh hoặc video vừa lưu");
     a.album.setOnClickListener(v -> a.openLast());
@@ -267,8 +310,11 @@ final class CameraUi {
     a.flip = new Glyph(a, SWITCH, "Đổi camera trước sau");
     a.flip.setOnClickListener(v -> a.reverse());
     for (View v : new View[] {a.album, a.shutter, a.flip}) dock.addView(v, a.lp(0, 82, 1));
-    dock.setPadding(0, 0, 0, a.dp(14));
-    root.addView(dock, a.lp(-1, 117, 0));
+    dock.setPadding(0, a.dp(32), 0, 0);
+    root.addView(dock, a.lp(-1, quick.height + 10, 0));
+    root.addView(strip, a.lp(-1, 72, 0));
+    strip.setPadding(0, 0, 0, a.dp(16));
+    root.addView(quick.tray, a.lp(-1, quick.height, 0));
     a.setContentView(root);
     WindowInsetsController wc = w.getInsetsController();
     if (wc != null) wc.hide(WindowInsets.Type.statusBars());
@@ -288,7 +334,18 @@ final class CameraUi {
     }
     bar.setVisibility(pan || quick.open ? View.GONE : View.VISIBLE);
     dock.setVisibility(pan ? View.GONE : View.VISIBLE);
-    strip.setVisibility(pan ? View.GONE : View.VISIBLE);
+    strip.setVisibility(pan || quick.open ? View.GONE : View.VISIBLE);
+    int dockHeight = a.dp(quick.open ? 82 : quick.height + 10);
+    if (dock.getLayoutParams().height != dockHeight) {
+      dock.getLayoutParams().height = dockHeight;
+      dock.setPadding(0, quick.open ? 0 : a.dp(32), 0, 0);
+      dock.requestLayout();
+    }
+    a.album.setVisibility(quick.open ? View.INVISIBLE : View.VISIBLE);
+    a.flip.setVisibility(quick.open ? View.INVISIBLE : View.VISIBLE);
+    a.frame.invalidate();
+    if (a.zoomRow.getVisibility() != View.GONE)
+      a.zoomRow.setVisibility(quick.open ? View.INVISIBLE : View.VISIBLE);
     rail.setVisibility(pan ? View.VISIBLE : View.GONE);
     fire.setAlpha(a.ready && !a.busy ? 1 : .45f);
     paper.setText(a.printStyle.paper == 0 ? "Khung" : FilmPrint.PAPERS[a.printStyle.paper]);
@@ -298,14 +355,22 @@ final class CameraUi {
         !pan && (expanded || a.recording || a.mode == PRO) ? View.VISIBLE : View.GONE);
     a.reportButton.setVisibility(!pan && expanded ? View.VISIBLE : View.GONE);
     boolean available = a.canColor();
-    a.camName.setVisibility(pan || expanded ? View.GONE : View.VISIBLE);
+    a.camName.setVisibility(
+        pan || expanded || quick.open || a.mode == PHOTO ? View.GONE : View.VISIBLE);
     a.tabs[PHOTO].setContentDescription(
         a.mode == PHOTO && available ? "Ảnh, chạm lại để chọn xử lý ảnh" : "Ảnh");
-    a.tabs[PHOTO].setText(a.mode == PHOTO && available ? "Ảnh  ⌃" : "Ảnh");
-    palette.setVisibility(available ? View.VISIBLE : View.GONE);
+    a.tabs[PHOTO].setText(a.mode == PHOTO && available ? "Ảnh ▴" : "Ảnh");
+    for (int k : order) {
+      android.graphics.drawable.GradientDrawable pill = a.bg(0xff0b0b0b, 24);
+      pill.setStroke(a.dp(1), 0xff242424);
+      a.tabs[k].setBackground(k == a.mode ? pill : null);
+    }
+    palette.setVisibility(available && !quick.open ? View.VISIBLE : View.GONE);
+    frameButton.setVisibility(available && !quick.open && !pan ? View.VISIBLE : View.GONE);
+    frameButton.setSelected(a.printStyle.paper != 0);
     Look look = a.applied();
     palette.setSelected(look != null);
-    palette.setTextColor(quick.open || look != null ? LIME : INK);
+
     palette.setContentDescription(quick.open ? "Đóng bảng màu" : "Mở bảng màu");
     quick.sync(a.renderLook(look));
     if (look != null) a.quality.setText(a.engine.label + " · " + look.code);
@@ -316,7 +381,7 @@ final class CameraUi {
       a.quality.setTextColor(0xffff924e);
     }
     a.quality.setVisibility(
-        look != null || a.mode != PHOTO || a.torch || a.highRes || a.vendor != null || expanded
+        !quick.open && (a.mode != PHOTO || a.torch || a.highRes || a.vendor != null || expanded)
             ? View.VISIBLE
             : View.GONE);
     a.shutter.gr = a.mode == GR;

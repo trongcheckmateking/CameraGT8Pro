@@ -52,7 +52,8 @@ function studioSync() {
     paper = f.paper;
   show($("borderBox"), !["video", "high"].includes(mode));
   $("panFrame").textContent = paper ? papers[paper] : "Khung";
-  $("quickFrame").textContent = paper ? "Khung · " + papers[paper] + "  ›" : "Khung ảnh  ›";
+  $("quickFrame").title = paper ? "Khung · " + papers[paper] : "Khung ảnh";
+  active($("quickFrame"), paper);
   const caption = [f.brand ? badges[engine] : "", f.style && s.id >= 0 ? key() : ""]
     .filter(Boolean)
     .join("  /  ");
@@ -80,10 +81,11 @@ function setupStudio() {
 function setupPad(pad) {
   function choose(e) {
     const rect = pad.getBoundingClientRect();
-    if (s.id < 0) s.id = engine * 5;
-    s.chroma = clamp(Math.round(((e.clientX - rect.left) / rect.width) * 200) - 100, -100, 100);
+    const inset = pad.id === "quickPad" ? 0.1 : 0;
+    const axis = (ratio) => clamp(Math.round(((ratio - inset) * 200) / (1 - 2 * inset)) - 100, -100, 100);
+    s.chroma = axis((e.clientX - rect.left) / rect.width);
     if (Math.abs(s.chroma) < 5) s.chroma = 0;
-    s.tone = clamp(100 - Math.round(((e.clientY - rect.top) / rect.height) * 200), -100, 100);
+    s.tone = -axis((e.clientY - rect.top) / rect.height);
     if (Math.abs(s.tone) < 5) s.tone = 0;
     sync();
     paint(true);
