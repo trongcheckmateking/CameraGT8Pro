@@ -14,10 +14,10 @@ final class ZoomRail extends LinearLayout {
   final MainActivity a;
   final Dial dial;
   private final int slop;
-  private float low, high, grMm, startX, startY, startZoom, pending;
+  private float low, high, grMm, startX, startY, lastSteps, pending;
   private int widthDp, pointer = -1;
   private boolean tracking, moved, vertical, queued;
-  private long nextUpdate;
+  private boolean scheduled;
   private final ArrayList<Float> stops = new ArrayList<>();
   private int selected = -2;
   private final Runnable hide = () -> hideDial();
@@ -28,7 +28,7 @@ final class ZoomRail extends LinearLayout {
           reveal();
         }
       };
-  private final Runnable apply = () -> flush();
+  private final Runnable apply = this::advance;
 
   ZoomRail(MainActivity host) {
     super(host);
@@ -102,9 +102,8 @@ final class ZoomRail extends LinearLayout {
               if (a.recording && a.lockZoom) a.say("Đang khóa zoom khi quay");
               return;
             }
-            finish();
             if (grMm > 0) a.grTap(focal, SystemClock.uptimeMillis());
-            else a.setZoom(z);
+            else glide(z);
             if (allowed()) {
               reveal();
               later(850);
@@ -121,6 +120,11 @@ final class ZoomRail extends LinearLayout {
 
   void update(float z) {
     if (getChildCount() == 0) return;
+    // A canvas redraw is enough during a gesture. Do not relayout text each frame.
+    if (queued && dial.isShown()) {
+      dial.invalidate();
+      return;
+    }
     int active = 0;
     double closest = Double.MAX_VALUE;
     for (int i = 0; i < stops.size(); i++) {
@@ -182,37 +186,83 @@ final class ZoomRail extends LinearLayout {
     return queued ? pending : a.zoom;
   }
 
+  boolean moving() {
+    return queued;
+  }
+
+  void glide(float z) {
+    if (!allowed() || !Float.isFinite(z)) return;
+    if (a.session == null || !android.animation.ValueAnimator.areAnimatorsEnabled()) {
+      cancel();
+      a.setZoom(z);
+    } else input(z);
+  }
+
+  // Reversing a fast drag takes control at the last sent ratio. Otherwise
+  // the camera could keep zooming in while the user's finger moves out.
+  void scaleBy(float factor) {
+    if (!allowed() || !Float.isFinite(factor) || factor <= 0 || factor == 1f) return;
+    float base = target();
+    if ((base - a.zoom) * (factor - 1f) < 0) base = a.zoom;
+    input(base * factor);
+  }
+
   void input(float z) {
     if (!allowed() || !Float.isFinite(z)) return;
     reveal();
     pending = a.zoomRange.clamp(z);
     queued = true;
     dial.invalidate();
-    // Merge touch events at high display refresh rates into one request per preview interval.
-    if (!hasCallbacksScheduled) {
-      hasCallbacksScheduled = true;
-      postDelayed(apply, Math.max(0, nextUpdate - SystemClock.uptimeMillis()));
+    schedule();
+  }
+
+  private void schedule() {
+    if (!scheduled) {
+      scheduled = true;
+      postOnAnimation(apply);
     }
   }
 
-  private boolean hasCallbacksScheduled;
+  private void advance() {
+    scheduled = false;
+    if (!queued) return;
+    if (!allowed()) {
+      cancel();
+      return;
+    }
+    // Gesture pacing is a camera constraint even when window animations are off.
+    if (a.session == null) {
+      flush();
+      return;
+    }
+    step(SystemClock.uptimeMillis());
+    if (queued) schedule();
+  }
+
+  void step(long now) {
+    if (queued && allowed() && a.zoomFlow.ready(now)) {
+      float next = a.zoomFlow.next(a.zoom, pending, now);
+      if (next == pending) queued = false;
+      if (!queued && Math.abs(a.zoom - next) < .0001f) update(a.zoom);
+      a.setZoom(next);
+    }
+  }
 
   void flush() {
     removeCallbacks(apply);
-    hasCallbacksScheduled = false;
+    scheduled = false;
+    a.zoomFlow.resetMotion();
     if (!queued) return;
     queued = false;
-    if (allowed() && Math.abs(pending - a.zoom) > .0001f) {
-      a.setZoom(pending);
-      nextUpdate = SystemClock.uptimeMillis() + 33;
-    }
+    if (allowed()) a.setZoom(pending);
+    update(a.zoom);
   }
 
   void finish() {
     removeCallbacks(hold);
     pointer = -1;
     tracking = false;
-    flush();
+    if (a.session == null) flush();
     later(1400);
   }
 
@@ -221,10 +271,12 @@ final class ZoomRail extends LinearLayout {
     removeCallbacks(apply);
     removeCallbacks(hide);
     pointer = -1;
-    tracking = queued = hasCallbacksScheduled = false;
-    nextUpdate = 0;
+    boolean repaint = queued;
+    tracking = moved = queued = scheduled = false;
+    a.zoomFlow.resetMotion();
     dial.lensName = null;
     hideDial();
+    if (repaint) update(a.zoom);
   }
 
   @Override
@@ -248,7 +300,7 @@ final class ZoomRail extends LinearLayout {
       pointer = e.getPointerId(0);
       startX = e.getX();
       startY = e.getY();
-      startZoom = target();
+      lastSteps = 0;
       tracking = false;
       moved = vertical = false;
       if (!arc) postDelayed(hold, 310);
@@ -273,7 +325,8 @@ final class ZoomRail extends LinearLayout {
       if (moved) {
         float steps = (vertical ? -dy : dx) / a.dp(94);
         if (arc) steps = dial.turn(e.getX(), e.getY()) - dial.turn(startX, startY);
-        input((float) (startZoom * Math.pow(2, steps)));
+        scaleBy((float) Math.pow(2, steps - lastSteps));
+        lastSteps = steps;
       }
       if (action == MotionEvent.ACTION_UP) {
         boolean click = !tracking && !arc;
@@ -322,7 +375,7 @@ final class ZoomRail extends LinearLayout {
 
     @Override
     protected void onDraw(Canvas c) {
-      float z = target(), d = density, r = radius(), cx = getWidth() / 2f, cy = centerY();
+      float z = a.zoom, d = density, r = radius(), cx = getWidth() / 2f, cy = centerY();
       pen.setColor(0xdd101113);
       pen.setStyle(Paint.Style.FILL);
       c.drawCircle(cx, cy, r, pen);
@@ -342,10 +395,19 @@ final class ZoomRail extends LinearLayout {
       }
       pen.setStrokeCap(Paint.Cap.ROUND);
       pen.setStrokeWidth(d);
+      if (android.animation.ValueAnimator.areAnimatorsEnabled())
+        z = a.zoomFlow.dialRatio(z, SystemClock.uptimeMillis());
+      if (z != a.zoom) postInvalidateOnAnimation();
       double step = 94 * d / r / Math.log(2);
-      for (int k = -40; k < 160; k++) {
-        double f = Math.pow(2, k / 12.0), angle = Math.log(f / z) * step;
-        if (f < low || f > high || Math.abs(angle) > .89) continue;
+      double tickAngle = 94 * d / (12 * r);
+      double centerTick = Math.log(z) * 12 / Math.log(2);
+      int first =
+          (int) Math.ceil(Math.max(Math.log(low) * 12 / Math.log(2), centerTick - .89 / tickAngle));
+      int endTick =
+          (int)
+              Math.floor(Math.min(Math.log(high) * 12 / Math.log(2), centerTick + .89 / tickAngle));
+      for (int k = first; k <= endTick; k++) {
+        double angle = (k - centerTick) * tickAngle;
         float sin = (float) Math.sin(angle), cos = (float) Math.cos(angle);
         float end = r - (k % 6 == 0 ? 17 : 11) * d;
         pen.setColor(k % 6 == 0 ? 0xffefefef : 0xff858588);

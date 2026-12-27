@@ -2,7 +2,7 @@
 
 ## Những gì Camera2 cho phép
 
-Bản 0.10.0 đọc giới hạn của từng camera khi mở. Bảng dưới đây tóm tắt các thông số phần cứng trên một RMX5200 nội địa chạy Android 17. Mã số camera có thể thay đổi theo firmware. APK không ép chọn theo các mã này.
+Bản 0.11.0 đọc giới hạn của từng camera khi mở. Bảng dưới đây tóm tắt các thông số phần cứng trên một RMX5200 nội địa chạy Android 17. Mã số camera có thể thay đổi theo firmware. APK không ép chọn theo các mã này.
 
 | Camera | Tiêu cự vật lý | Lấy nét do Camera2 công bố |
 | --- | ---: | --- |
@@ -17,15 +17,27 @@ Camera sau liệt kê Đêm và Xóa phông, camera trước có Đêm. Ở đú
 
 ## Kiểm tra độ phản hồi
 
-1. Mở Ảnh, chọn camera sau. Thử chạm mốc siêu rộng, 1× và 3× trong điều kiện đủ sáng. Ở mỗi mốc giữ máy khoảng hai giây. Nếu có tên ống kính trong vòng zoom, so với góc nhìn thực tế.
+1. Mở Ảnh, chọn camera sau. Thử chạm mốc siêu rộng, 1×, 3× rồi trở về 1× trong điều kiện đủ sáng. Ở mỗi mốc giữ máy khoảng hai giây. Nếu có tên ống kính trong vòng zoom, so với góc nhìn thực tế.
 2. Giữ hàng tiêu cự, kéo lên và xuống, sau đó rê theo cung và chụm hai ngón. Thử bấm chụp ngay lúc thả tay. Chuyển Ảnh → RICOH GR → Ảnh, bấm chụp lần hai trong lúc lưu. Xác nhận tệp vừa chụp và tiêu cự bằng ảnh thu nhỏ.
 3. Thử lại với màu yêu thích, rồi ở nơi ít sáng. Trong cùng lần mở ứng dụng, vào **Sáu chấm → Cài đặt → Chung → Xuất báo cáo Camera2** một lần. Xem thông tin thiết bị và tên tệp trước khi chia sẻ.
 
-Báo cáo bổ sung hai trường. `observedLenses` giữ mẫu gần nhất của mỗi cặp camera đang mở và camera vật lý quan sát được. Nếu ROM không báo ID ở một mức zoom, báo cáo có thể không có mục tương ứng. `previewTiming` ghi số khoảng thời gian giữa các lần TextureView cập nhật, trung bình, khoảng dài nhất và số khoảng từ 100 ms. Dữ liệu gộp trong vòng đời màn hình máy ảnh. Ngắt chuỗi khi đóng phiên hoặc có khung trong lúc bận. Các chỉ số này có thể phản ánh tốc độ phơi sáng, độ trễ Camera2 và tải giao diện. Chúng không đo riêng tốc độ màn hình, cũng không xác định nguyên nhân gây giật.
+### Đọc báo cáo
+
+| Trường | Ý nghĩa |
+| --- | --- |
+| `observedLenses` | Mẫu gần nhất của từng camera vật lý mà Camera2 nhận diện được. |
+| `zoomTransitions` | Tối đa 16 lần thay đổi ID vật lý gần nhất. Có mức yêu cầu, mức ROM trả về và khoảng thời gian giữa hai phản hồi liên tiếp tại lần đổi. Dấu hỏi chỉ yêu cầu thiếu nhãn zoom. |
+| `zoomTiming` | Tổng lệnh zoom gửi thành công, số lệnh riêng biệt quan sát được, số lần phục hồi khi bị từ chối hoặc bị giới hạn, độ trễ lớn nhất tới phản hồi đầu tiên và số lần đổi ID. `method` là phương thức zoom lúc xuất. |
+| `previewTiming` | Khoảng cách giữa các lần TextureView cập nhật, gồm trung bình, lâu nhất và số khoảng từ 100 ms. |
+
+Camera có thể thay lệnh trước khi khung hình mới bắt đầu. Chênh lệch giữa `sent` và `observedCommands` vì thế chưa đủ để kết luận rớt hình. `resultGapMs` bao gồm cả thời gian chờ trên luồng giao diện. Các bộ đếm tích lũy khi màn hình máy ảnh còn sống. Không đếm chuyển ống giữa hai phiên hoặc suy đoán ID nếu ROM thiếu dữ liệu. `previewTiming` bỏ qua khoảng dừng khi chụp, đóng và mở lại phiên.
 
 ## Thay đổi kỹ thuật
 
-- `ZoomRail` giữ đối tượng nút và gộp các sự kiện kéo. Trong lúc kéo, khoảng chờ sau mỗi lần gửi lệnh thường là 33 ms. Lúc nhả tay hoặc chụp, ưu tiên gửi giá trị cuối. Không dùng thời gian chờ này để giới hạn số khung hình camera.
+- `ZoomRail` giữ nguyên các nút. Kéo liên tục sẽ cập nhật đích mới nhất. `ZoomFlow` chia bước theo tỉ lệ tiêu cự, dùng nhịp từ `SENSOR_FRAME_DURATION` trong khoảng 16,7–50 ms và bắt đầu ở 33,3 ms nếu thiếu dữ liệu. Mỗi bước giới hạn ở 0,15 trên thang log tự nhiên. Vạch vòng xoay chuyển động theo màn hình, Camera2 nhận trực tiếp `CONTROL_ZOOM_RATIO`.
+- Khi thả tay, camera tiếp tục về đích. Chạm lấy nét hoặc chụp ưu tiên gửi ngay mức cuối. Đổi chế độ, đổi camera hay rời ứng dụng hủy phần chuyển còn lại.
+- Từ Android 16, nếu có [CONTROL_ZOOM_METHOD](https://developer.android.com/reference/android/hardware/camera2/CaptureRequest#CONTROL_ZOOM_METHOD), app yêu cầu `ZOOM_RATIO` để Camera2 trả mức zoom rõ ràng cả ở 1×. Khi yêu cầu bị từ chối, app có thể thử lại bằng cách mặc định. Máy RMX5200 được khảo sát công bố `availableSettingsOverrides = [0]` nên không ép chế độ ưu tiên zoom.
+- Nếu ROM trả về một mức khác đích hơn 0,04× và giữ ổn định qua năm kết quả của lệnh cuối, app quay về mức được báo. Nếu ROM giữ camera chính tại 3× nhưng vẫn báo 3×, app giữ nguyên mức zoom. Hệ thống có quyền chọn cảm biến theo ánh sáng và khoảng lấy nét.
 - Giữ phiên JPEG đang dùng nếu chế độ mới tương thích và lệnh cập nhật được Camera2 chấp nhận. Tạo lại phiên khi đổi loại đầu ra, đổi camera, dùng tiện ích ROM hoặc cần khôi phục sau lỗi.
 - `FilmPreview` dựng dữ liệu bảng màu trên luồng nền. Khi vuốt nhanh, chỉ cập nhật lựa chọn mới nhất. Dữ liệu chụp vẫn gắn với lựa chọn lúc nhấn nút.
 - Sau khi tách dữ liệu JPEG khỏi ImageReader, bộ xử lý có thể chạy trong nền với một luồng ghi, tối đa hai ảnh tính cả ảnh đang xử lý. Giới hạn cho mỗi ảnh nén là 16 MiB và yêu cầu khoảng trống bộ nhớ ước tính ít nhất 96 MiB sau khi sao chép. Đường lưu an toàn vẫn giữ ảnh gốc khi không đủ điều kiện xử lý.

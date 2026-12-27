@@ -95,7 +95,7 @@ final class CameraUi {
     a.tune.setOnClickListener(v -> sheets.quick());
     LinearLayout left = a.line(false);
     left.setBackground(a.bg(0xff0d0d0d, 25));
-    Glyph lens = new Glyph(a, LENS, "Chọn ống kính");
+    Glyph lens = new Glyph(a, LENS, "Chọn camera do ROM cung cấp");
     lens.setOnClickListener(v -> a.chooseCamera());
     left.addView(lamp, a.lp(38, 40, 0));
     left.addView(lens, a.lp(36, 40, 0));
@@ -237,10 +237,7 @@ final class CameraUi {
 
           public void onProgressChanged(SeekBar b, int p, boolean user) {
             if (user && a.cc != null && !a.busy) {
-              a.releaseGuard();
-              a.ev = a.evRange().getLower() + p;
-              a.showEV();
-              a.repeat();
+              a.setEv(a.evRange().getLower() + p);
             }
           }
         });
@@ -249,10 +246,7 @@ final class CameraUi {
     a.evLabel.setOnClickListener(
         v -> {
           if (!a.busy && a.cc != null) {
-            a.releaseGuard();
-            a.ev = 0;
-            a.showEV();
-            a.repeat();
+            a.setEv(0);
           }
         });
     controls.addView(a.evLabel, a.lp(58, 44, 0));
@@ -374,9 +368,16 @@ final class CameraUi {
     fire.setAlpha(a.ready && !a.busy ? 1 : .45f);
     paper.setText(a.printStyle.paper == 0 ? "Khung" : FilmPrint.PAPERS[a.printStyle.paper]);
     lamp.setSelected(a.torch);
+    lamp.setVisibility(a.canFlash() ? View.VISIBLE : View.GONE);
+    lamp.setEnabled(a.ready && !a.blocked());
+    a.grid.setVisibility(a.vendor == null ? View.VISIBLE : View.GONE);
+    a.grid.setEnabled(a.ready && !a.blocked());
+    exposureButton.setVisibility(a.canEv() || a.manual() ? View.VISIBLE : View.GONE);
+    exposureButton.setEnabled(a.canEv() && a.ready && !a.busy);
+    if (!a.canEv()) expanded = false;
     exposureButton.setTextColor(expanded || a.ev != 0 ? LIME : INK);
     controls.setVisibility(
-        !pan && (expanded || a.recording || a.mode == PRO) ? View.VISIBLE : View.GONE);
+        !pan && a.canEv() && (expanded || a.recording || a.mode == PRO) ? View.VISIBLE : View.GONE);
     a.reportButton.setVisibility(!pan && expanded ? View.VISIBLE : View.GONE);
     boolean available = a.canColor();
     a.camName.setVisibility(
@@ -418,7 +419,7 @@ final class CameraUi {
             a,
             new ScaleGestureDetector.SimpleOnScaleGestureListener() {
               public boolean onScale(ScaleGestureDetector d) {
-                a.zoomRow.input(a.zoomRow.target() * d.getScaleFactor());
+                a.zoomRow.scaleBy(d.getScaleFactor());
                 return true;
               }
 
@@ -446,6 +447,10 @@ final class CameraUi {
             if (a.mode != XPAN && Math.abs(dx) > a.dp(50) && Math.abs(dx) > Math.abs(dy)) {
               if (quick.open) {
                 quick.step(dx > 0 ? -1 : 1);
+                return true;
+              }
+              if (a.mode == PEOPLE && dx < 0) {
+                sheets.more();
                 return true;
               }
               for (int i = 0; i < order.length; i++)

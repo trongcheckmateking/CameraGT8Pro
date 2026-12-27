@@ -304,7 +304,7 @@ public class CameraTest {
     assertTrue(
         new android.media.ExifInterface(new ByteArrayInputStream(engineBytes))
             .getAttribute("Software")
-            .contains("0.10.0 H"));
+            .contains("0.11.0 H"));
     MediaFiles report = MediaFiles.save(a, "json", out -> out.write("{}".getBytes()));
     assertEquals("{}", results.get(report.uri).toString());
     int n = results.size();
@@ -349,10 +349,18 @@ public class CameraTest {
     @Implementation
     public java.util.List<CaptureRequest.Key<?>> getAvailableCaptureRequestKeys() {
       return java.util.Arrays.asList(
+          CaptureRequest.CONTROL_AWB_MODE,
+          CaptureRequest.CONTROL_AE_MODE,
+          CaptureRequest.SENSOR_SENSITIVITY,
+          CaptureRequest.SENSOR_EXPOSURE_TIME,
+          CaptureRequest.FLASH_MODE,
+          CaptureRequest.EDGE_MODE,
+          CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE,
           CaptureRequest.CONTROL_AF_MODE,
           CaptureRequest.CONTROL_AF_TRIGGER,
           CaptureRequest.CONTROL_AF_REGIONS,
           CaptureRequest.CONTROL_AE_REGIONS,
+          new CaptureRequest.Key<Integer>("android.control.zoomMethod", Integer.TYPE),
           CaptureRequest.CONTROL_ZOOM_RATIO,
           CaptureRequest.CONTROL_AE_EXPOSURE_COMPENSATION,
           CaptureRequest.NOISE_REDUCTION_MODE);
@@ -437,6 +445,19 @@ public class CameraTest {
     assertTrue(info, camera.getBoolean("manual"));
     assertTrue(info, camera.has("extensionJpeg"));
     assertTrue(info, camera.has("outputs"));
+    org.json.JSONObject report =
+        new org.json.JSONObject(
+            Probe.read(
+                a.cm,
+                "Live",
+                "Event",
+                java.util.Collections.emptyMap(),
+                "preview",
+                a.zoomFlow.summary(),
+                java.util.Arrays.asList("3 -> 2")));
+    assertEquals("3 -> 2", report.getJSONArray("zoomTransitions").getString(0));
+    assertTrue(report.getString("zoomTiming").contains("physicalChanges=0"));
+    assertTrue(report.getString("app").endsWith(MainActivity.VERSION));
     assertTrue(info, camera.getJSONObject("outputs").has("JPEG"));
   }
 
@@ -1027,6 +1048,8 @@ public class CameraTest {
     a.zoomRange = new Range<Float>(.5f, 20f);
     a.zoomButtons();
     a.zoomRow.getChildAt(0).performClick();
+    assertEquals(.6f, a.zoomRow.target(), .001f);
+    ShadowLooper.idleMainLooper(600, java.util.concurrent.TimeUnit.MILLISECONDS);
     assertEquals(.6f, a.zoom, .001f);
     a.autoIso = 1500;
     a.controls(b, true);
@@ -1564,5 +1587,149 @@ public class CameraTest {
     t.set(LENS_INFO_MINIMUM_FOCUS_DISTANCE, 4f);
     a.modules.put("4", tele);
     assertEquals("Tele", a.moduleLabel("4"));
+  }
+
+  @Test
+  public void zoomRampKeepsSessionAndHonorsDirection() throws Exception {
+    setupCamera();
+    CameraCaptureSession start = a.session;
+    int token = a.sequence;
+    ZoomRail rail = a.zoomRow;
+    render("ramp11");
+    rail.input(6f);
+    rail.finish();
+    assertTrue(rail.moving());
+    // Advance at known sensor timestamps. Robolectric may drain nested
+    // postOnAnimation callbacks before returning from idleMainLooper().
+    long now = SystemClock.uptimeMillis();
+    rail.step(now);
+    float first = a.zoom;
+    assertTrue(first > 1 && first < 1.17f);
+    rail.step(now + 4);
+    assertEquals(first, a.zoom, 0f);
+    rail.step(now + 34);
+    rail.step(now + 68);
+    float mid = a.zoom;
+    assertTrue("mid " + mid + " " + a.zoomFlow.summary(), mid > 1f && mid < 6f);
+    assertEquals(mid, a.previewRequest().get(CaptureRequest.CONTROL_ZOOM_RATIO), .001f);
+    assertEquals(6f, rail.target(), 0f);
+    rail.scaleBy(.95f);
+    assertEquals(mid * .95f, rail.target(), .0001f);
+    rail.step(now + 102);
+    assertTrue(a.zoom < mid);
+    rail.input(.67f);
+    rail.finish();
+    for (long delta = 136; delta < 850 && rail.moving(); delta += 34) rail.step(now + delta);
+    assertEquals(.67f, a.zoom, .0001f);
+    assertFalse(rail.moving());
+    assertFalse(a.zoomFlow.summary().contains("sent=0 "));
+    assertSame(start, a.session);
+    assertEquals(token, a.sequence);
+    // Also exercise end-to-end scheduling without relying on its wall clock.
+    rail.input(3);
+    rail.finish();
+    ShadowLooper.idleMainLooper(1600, java.util.concurrent.TimeUnit.MILLISECONDS);
+    assertEquals(3f, a.zoom, .0001f);
+    assertFalse(rail.moving());
+    rail.input(4);
+    a.closeDevice();
+    ShadowLooper.idleMainLooper(200, java.util.concurrent.TimeUnit.MILLISECONDS);
+    assertFalse(rail.moving());
+  }
+
+  @Test
+  public void nightTimerMenuMatchesCapture() throws Exception {
+    setupCamera();
+    a.selectMode(MainActivity.NIGHT);
+    assertEquals(2, a.delaySeconds());
+    CameraSheets menu = a.layout.sheets;
+    for (int item : new int[] {2, 1, 3, 0}) {
+      menu.timer();
+      AlertDialog dlg = ShadowAlertDialog.getLatestAlertDialog();
+      dlg.getListView().performItemClick(null, item, item);
+      assertEquals(new int[] {0, 2, 3, 10}[item], a.delaySeconds());
+      dlg.dismiss();
+    }
+    a.shoot();
+    assertTrue(a.waiting);
+    a.closeDevice();
+  }
+
+  @Test
+  public void settingsFollowJpegAndVideo() throws Exception {
+    profile();
+    a.selectMode(MainActivity.PRO);
+    CameraSheets menu = a.layout.sheets;
+    menu.settings(1);
+    assertFalse(hasLabel(menu.list, "Giảm màn trắng"));
+    assertTrue(hasLabel(menu.list, "Chi tiết phong cảnh"));
+    a.raw = true;
+    menu.showTab(1);
+    assertFalse(hasLabel(menu.list, "Chi tiết phong cảnh"));
+    assertFalse(hasLabel(menu.list, "Cảnh đêm tự động"));
+    a.raw = false;
+    menu.showTab(2);
+    LinearLayout video = (LinearLayout) menu.list.getChildAt(0);
+    video.getChildAt(video.getChildCount() - 1).performClick();
+    assertEquals(MainActivity.VIDEO, a.mode);
+    assertFalse(a.canColor());
+    assertFalse(a.can60());
+    assertTrue(a.items.toString().contains("Thu âm"));
+    ShadowAlertDialog.getLatestAlertDialog().dismiss();
+    menu.settings(1);
+    assertTrue(hasLabel(menu.list, "Mở tùy chỉnh Ảnh"));
+    menu.advanced(MainActivity.PHOTO);
+    assertEquals(MainActivity.PHOTO, a.mode);
+    ShadowAlertDialog.getLatestAlertDialog().dismiss();
+  }
+
+  @Test
+  public void unsupportedAndAppliedControls() throws Exception {
+    setupCamera();
+    CaptureRequest.Key<Integer> method =
+        new CaptureRequest.Key<>("android.control.zoomMethod", Integer.TYPE);
+    assertEquals(
+        Build.VERSION.SDK_INT >= 36 ? Integer.valueOf(1) : null, a.previewRequest().get(method));
+    assertTrue(a.canFlash());
+    a.layout.lamp.performClick();
+    assertTrue(a.torch);
+    assertEquals(
+        Integer.valueOf(CaptureRequest.FLASH_MODE_TORCH),
+        a.previewRequest().get(CaptureRequest.FLASH_MODE));
+    a.setEv(-2);
+    assertEquals(
+        Integer.valueOf(-2),
+        a.previewRequest().get(CaptureRequest.CONTROL_AE_EXPOSURE_COMPENSATION));
+    a.setEv(100);
+    assertEquals(6, a.ev);
+    a.layout.lamp.performClick();
+    assertFalse(a.torch);
+    a.closeDevice();
+    a.ready = true;
+    a.toggleLight();
+    assertFalse(a.torch);
+    CameraCharacteristics other = ShadowCameraCharacteristics.newCameraCharacteristics();
+    a.cc = other;
+    assertFalse(a.canFlash());
+    assertFalse(a.canEv());
+    a.ready = false;
+  }
+
+  @Test
+  public void highResolutionDoesNotLeakBetweenModes() {
+    profile();
+    assertTrue(a.largerJpeg());
+    a.selectMode(MainActivity.NIGHT);
+    a.selectMode(MainActivity.PHOTO, true);
+    assertTrue(a.highRes);
+    assertEquals(MainActivity.PHOTO, a.mode);
+    assertFalse(a.canColor());
+    a.selectMode(MainActivity.PEOPLE);
+    assertFalse(a.highRes);
+    assertTrue(a.canColor());
+    a.adapt = Optics.Light.OFF;
+    a.options();
+    assertFalse(a.items.toString().contains("Phong cảnh"));
+    ShadowAlertDialog.getLatestAlertDialog().dismiss();
   }
 }

@@ -25,7 +25,8 @@ final class Glyph extends View {
       CLOCK = 18,
       STACK = 19,
       STAMP = 20,
-      GEAR = 21;
+      GEAR = 21,
+      SUN = 22;
   static final int INK = 0xfff5f7f4, LIME = 0xffffb500, RED = 0xffff6059;
   private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
   private final int kind;
@@ -92,6 +93,12 @@ final class Glyph extends View {
       p.setColor(movie ? RED : 0xffe6e6e6);
       if (recording) c.drawRoundRect(-13, -13, 13, 13, 4, 4, p);
       else c.drawCircle(0, 0, 32, p);
+    } else if (kind == SUN) {
+      c.drawCircle(0, 0, 5.5f, p);
+      for (int k = 0; k < 8; k++) {
+        c.drawLine(0, 8, 0, 11, p);
+        c.rotate(45);
+      }
     } else if (kind == LIGHT) {
       Path path = new Path();
       path.moveTo(2, -10);

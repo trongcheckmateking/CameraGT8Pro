@@ -74,6 +74,7 @@ import java.util.concurrent.*;
 
 @SuppressWarnings("deprecation")
 public final class MainActivity extends Activity implements TextureView.SurfaceTextureListener {
+  static final String VERSION = "0.11.0";
   static final int NIGHT = 0, PHOTO = 1, PEOPLE = 2, PRO = 3, VIDEO = 4, GR = 5, XPAN = 6;
   static final int BG = 0xff000000, GRAY = 0xffacb3b8, PANEL = 0xff22262a;
   static final String[] MODES = {"Đêm", "Ảnh", "Chân dung", "Pro", "Video", "RICOH GR", "XPan"};
@@ -99,6 +100,7 @@ public final class MainActivity extends Activity implements TextureView.SurfaceT
   final Set<Integer> extensions = new HashSet<>();
   final Map<String, String> seenLenses = new LinkedHashMap<>();
   final PreviewTiming timing = new PreviewTiming();
+  final ZoomFlow zoomFlow = new ZoomFlow();
 
   boolean hasExtension(int m) {
     return m == mode && vendor != null || extensions.contains(m);
@@ -173,10 +175,13 @@ public final class MainActivity extends Activity implements TextureView.SurfaceT
     protect = !was;
     ev = 0;
     releaseGuard();
-    if (!repeat()) {
-      protect = was;
-      ev = oldEv;
-      repeat();
+    if (!applyControl(
+        () -> {
+          protect = was;
+          ev = oldEv;
+        })) {
+      showEV();
+      return;
     }
     prefs.edit().putBoolean("protect", protect).apply();
     showEV();
@@ -509,15 +514,44 @@ public final class MainActivity extends Activity implements TextureView.SurfaceT
     say("GT tự nhiên · 1×, EV 0 · Giữ thêm ảnh gốc khi chỉnh");
   }
 
+  boolean canFlash() {
+    return vendor == null && can(FLASH_MODE) && Boolean.TRUE.equals(cc.get(FLASH_INFO_AVAILABLE));
+  }
+
+  boolean canEv() {
+    return vendor == null
+        && !manual()
+        && can(CONTROL_AE_EXPOSURE_COMPENSATION)
+        && evRange().getUpper() > evRange().getLower();
+  }
+
+  void setEv(int amount) {
+    if (!ready || busy || !canEv()) return;
+    int previous = ev;
+    releaseGuard();
+    ev = evRange().clamp(amount);
+    applyControl(() -> ev = previous);
+    showEV();
+  }
+
+  // A failed repeat must not leave the view reporting an unapplied setting.
+  boolean applyControl(Runnable undo) {
+    if (ready && session != null && repeat()) return true;
+    undo.run();
+    if (ready && session != null && !repeat()) configError();
+    else say("Chưa áp dụng được thiết lập · Đã giữ mức cũ");
+    return false;
+  }
+
   void toggleLight() {
     if (blocked() || cc == null) return;
-    if (vendor != null || !Boolean.TRUE.equals(cc.get(FLASH_INFO_AVAILABLE))) {
+    if (!canFlash()) {
       say("Không có đèn trong chế độ này");
       return;
     }
     torch = !torch;
     releaseGuard();
-    repeat();
+    applyControl(() -> torch = !torch);
     refresh();
   }
 
@@ -568,6 +602,7 @@ public final class MainActivity extends Activity implements TextureView.SurfaceT
   public void onConfigurationChanged(android.content.res.Configuration config) {
     super.onConfigurationChanged(config);
     layout.sync();
+    zoomButtons();
     stage.post(this::fit);
   }
 
@@ -658,7 +693,11 @@ public final class MainActivity extends Activity implements TextureView.SurfaceT
         || torch
         || !resumed) return;
     long now = SystemClock.elapsedRealtime();
-    if (now - sampled < 750 || zoomRow.dial.isShown() || layout.framing.scan != null) return;
+    if (now - sampled < 750
+        || zoomRow.moving()
+        || zoomRow.dial.isShown()
+        || layout.framing.scan != null
+        || !canProtect()) return;
     sampled = now;
     Rational step = cc.get(CONTROL_AE_COMPENSATION_STEP);
     if (step == null
@@ -678,13 +717,14 @@ public final class MainActivity extends Activity implements TextureView.SurfaceT
       streak = streak * direction > 0 ? streak + direction : direction;
       if (streak >= 2 && autoEv == 0) {
         autoEv = evRange().clamp(-Math.max(1, Math.round(.33f / step.floatValue())));
+        if (!applyControl(this::releaseGuard)) protect = false;
         showEV();
-        repeat();
         streak = 0;
       } else if (streak <= -3 && autoEv != 0) {
+        int previous = autoEv;
         releaseGuard();
+        applyControl(() -> autoEv = previous);
         showEV();
-        repeat();
       }
     } catch (RuntimeException e) {
       protect = false;
@@ -846,6 +886,7 @@ public final class MainActivity extends Activity implements TextureView.SurfaceT
   }
 
   void releaseSession() {
+    zoomFlow.newStream();
     timing.breakStream();
     zoomRow.cancel();
     fastPreview = null;
@@ -885,7 +926,13 @@ public final class MainActivity extends Activity implements TextureView.SurfaceT
   }
 
   void selectMode(int pos) {
-    if (blocked() || pos == mode) return;
+    if (pos == mode) return;
+    selectMode(pos, false);
+  }
+
+  void selectMode(int pos, boolean maxSize) {
+    if (blocked() || maxSize && (pos != PHOTO || !largerJpeg())) return;
+    if (mode == pos && highRes == maxSize) return;
     // A change of photo processing does not by itself require new output surfaces.
     boolean reuse =
         ready
@@ -903,6 +950,7 @@ public final class MainActivity extends Activity implements TextureView.SurfaceT
     layout.quick.close();
     stopVendor();
     int before = mode;
+    highRes = maxSize;
     mode = pos;
     if (before == GR || before == XPAN || mode == GR || mode == XPAN) restoreProfile();
     if (before == XPAN || pos == XPAN) layout.orientation(pos == XPAN);
@@ -918,7 +966,7 @@ public final class MainActivity extends Activity implements TextureView.SurfaceT
       zoom = zoomRange.clamp(mm > 0 ? 28f / mm : 1f);
     } else if (before == PEOPLE || before == GR) zoom = zoomRange.clamp(1f);
     ev = 0;
-    if (reuse && !dng() && output.equals(stillSize())) {
+    if (reuse && !highRes && !dng() && output.equals(stillSize())) {
       releaseGuard();
       point = null;
       guide.fx = -1;
@@ -989,12 +1037,26 @@ public final class MainActivity extends Activity implements TextureView.SurfaceT
 
   private CameraCharacteristics keyOwner;
   private Set<CaptureRequest.Key<?>> supportedKeys;
+  // Public Android 16 key. Resolve from this camera's advertised keys so SDK 35
+  // builds and older devices can still use the default method.
+  private CaptureRequest.Key<Integer> zoomMethod;
+  private static final int METHOD_ZOOM_RATIO = 1;
+
+  @SuppressWarnings("unchecked")
+  private CaptureRequest.Key<Integer> findZoomMethod() {
+    if (Build.VERSION.SDK_INT >= 36 && supportedKeys.contains(CONTROL_ZOOM_RATIO))
+      for (CaptureRequest.Key<?> key : supportedKeys)
+        if ("android.control.zoomMethod".equals(key.getName()))
+          return (CaptureRequest.Key<Integer>) key;
+    return null;
+  }
 
   boolean can(CaptureRequest.Key<?> key) {
     if (cc == null) return false;
     try {
       if (keyOwner != cc) {
         supportedKeys = new HashSet<>(cc.getAvailableCaptureRequestKeys());
+        zoomMethod = findZoomMethod();
         keyOwner = cc;
       }
       return supportedKeys.contains(key);
@@ -1014,7 +1076,7 @@ public final class MainActivity extends Activity implements TextureView.SurfaceT
     Rational step = cc.get(CONTROL_AE_COMPENSATION_STEP);
     exposure.setMax(r.getUpper() - r.getLower());
     exposure.setProgress(ev - r.getLower());
-    exposure.setEnabled(vendor == null && !manual() && !busy && exposure.getMax() > 0);
+    exposure.setEnabled(canEv() && !busy && ready);
     layout.exposureButton.setText(
         manual()
             ? "M"
@@ -1041,10 +1103,7 @@ public final class MainActivity extends Activity implements TextureView.SurfaceT
         vendor != null
             ? ("ROM  ·  " + vendor.label)
             : mode == VIDEO
-                ? (uhd ? "4K" : "FHD")
-                    + "  "
-                    + (fps60 ? "60" : "30")
-                    + (audio ? "  MIC" : "  TẮT MIC")
+                ? videoLabel() + "  " + (fps60 ? "60" : "30") + (audio ? "  MIC" : "  TẮT MIC")
                 : dng()
                     ? "RAW  DNG"
                     : process()
@@ -1052,7 +1111,7 @@ public final class MainActivity extends Activity implements TextureView.SurfaceT
                         : highRes
                             ? "JPEG  MAX"
                             : mode == NIGHT
-                                ? "ĐÊM" + (nightTimer ? "  2 s" : "")
+                                ? "ĐÊM" + (delaySeconds() > 0 ? "  " + delaySeconds() + " s" : "")
                                 : mode == PRO ? "PRO  JPEG" : "JPEG";
     quality.setText(tag + (torch ? "  • Đèn" : ""));
     quality.setTextColor(process() ? LIME : INK);
@@ -1085,18 +1144,19 @@ public final class MainActivity extends Activity implements TextureView.SurfaceT
     float mm = equivalent();
     if (mode != GR || mm <= 0 || blocked() || !ready) return;
     int alt = focal == 28 ? 35 : 50;
-    boolean cropped = Math.abs(zoom - alt / mm) < .02f;
-    boolean current = Math.abs(zoom - focal / mm) < .02f;
+    float goal = zoomRow.target();
+    boolean cropped = Math.abs(goal - alt / mm) < .02f;
+    boolean current = Math.abs(goal - focal / mm) < .02f;
     boolean twice =
         lastGr == focal
             && now >= lastGrTap
             && now - lastGrTap <= ViewConfiguration.getDoubleTapTimeout();
     if (twice && current && zoomRange.contains(alt / mm)) {
-      setZoom(alt / mm);
+      zoomRow.glide(alt / mm);
       lastGrTap = -1000;
       return;
     }
-    if (cropped || !current) setZoom(focal / mm);
+    if (cropped || !current) zoomRow.glide(focal / mm);
     lastGr = focal;
     lastGrTap = cropped ? -1000 : now;
   }
@@ -1110,27 +1170,33 @@ public final class MainActivity extends Activity implements TextureView.SurfaceT
     boolean reset = point != null || autoEv != 0;
     layout.framing.stop();
     float previousZoom = zoom;
-    autoIso = 100;
-    autoTime = 10000000L;
     lastStats = null;
     zoom = z;
-    zoomRow.dial.lensName = null;
     if (reset) fastPreview = null;
     boolean changedEv = autoEv != 0;
     releaseGuard();
     if (changedEv) showEV();
-    point = null;
-    focusDeadline = 0;
-    focusSerial++;
-    guide.fx = -1;
-    guide.invalidate();
+    if (point != null || guide.fx >= 0) {
+      point = null;
+      focusDeadline = 0;
+      focusSerial++;
+      tapAf = false;
+      guide.fx = -1;
+      guide.invalidate();
+    }
     zoomRow.update(zoom);
     if (session != null && !repeatZoom()) {
-      zoom = previousZoom;
-      zoomButtons();
-      if (!repeat()) configError();
-      else say("ROM từ chối mức zoom này");
+      rejectZoom(previousZoom);
     }
+  }
+
+  void rejectZoom(float previous) {
+    zoomFlow.rejected();
+    zoomRow.cancel();
+    zoom = zoomRange.clamp(zoomFlow.fallback(previous));
+    zoomButtons();
+    if (!repeat()) configError();
+    else say("ROM từ chối mức zoom · Đã quay về " + ratio(zoom));
   }
 
   void openLast() {
@@ -1200,12 +1266,13 @@ public final class MainActivity extends Activity implements TextureView.SurfaceT
                         refresh();
                       })
                   .show());
-      option(
-          check(detail) + "Phong cảnh · chi tiết và sắc trời nhẹ",
-          () -> {
-            detail = !detail;
-            prefs.edit().putBoolean("detail", detail).apply();
-          });
+      if (adapt != Optics.Light.OFF)
+        option(
+            check(detail) + "Phong cảnh · chi tiết và sắc trời nhẹ",
+            () -> {
+              detail = !detail;
+              prefs.edit().putBoolean("detail", detail).apply();
+            });
       option("Khung ảnh · " + FilmPrint.PAPERS[printStyle.paper], this::chooseBorder);
       if (mode != XPAN) option("XPan · khung ngang 65:24", () -> selectMode(XPAN));
     }
@@ -1238,14 +1305,15 @@ public final class MainActivity extends Activity implements TextureView.SurfaceT
                 fps60 = !fps60;
                 configure();
               });
-        if (Probe.has(
-            cc.get(CONTROL_AVAILABLE_VIDEO_STABILIZATION_MODES),
-            CONTROL_VIDEO_STABILIZATION_MODE_ON))
+        if (can(CONTROL_VIDEO_STABILIZATION_MODE)
+            && Probe.has(
+                cc.get(CONTROL_AVAILABLE_VIDEO_STABILIZATION_MODES),
+                CONTROL_VIDEO_STABILIZATION_MODE_ON))
           option(
               check(steady) + "Chống rung điện tử",
               () -> {
                 steady = !steady;
-                repeat();
+                applyControl(() -> steady = !steady);
               });
       } else {
         if (mode == PRO) {
@@ -1259,12 +1327,18 @@ public final class MainActivity extends Activity implements TextureView.SurfaceT
           if (Probe.has(
                   cc.get(REQUEST_AVAILABLE_CAPABILITIES),
                   REQUEST_AVAILABLE_CAPABILITIES_MANUAL_SENSOR)
+              && can(CONTROL_AE_MODE)
+              && can(SENSOR_SENSITIVITY)
+              && can(SENSOR_EXPOSURE_TIME)
               && cc.get(SENSOR_INFO_SENSITIVITY_RANGE) != null
               && cc.get(SENSOR_INFO_EXPOSURE_TIME_RANGE) != null) {
             option("ISO    " + (iso == 0 ? "Tự động" : iso), () -> manualMenu(true));
             option("Tốc độ    " + (iso == 0 ? "Tự động" : speed(timeNs)), () -> manualMenu(false));
           }
-          option("Cân bằng trắng    " + wbName(wb), () -> whiteMenu());
+          if (can(CONTROL_AWB_MODE)
+              && cc.get(CONTROL_AWB_AVAILABLE_MODES) != null
+              && cc.get(CONTROL_AWB_AVAILABLE_MODES).length > 1)
+            option("Cân bằng trắng    " + wbName(wb), () -> whiteMenu());
           option(
               "Đặt lại Pro",
               () -> {
@@ -1275,8 +1349,7 @@ public final class MainActivity extends Activity implements TextureView.SurfaceT
                 configure();
               });
         }
-        if (mode == NIGHT)
-          option(check(nightTimer) + "Hẹn 2 giây để giảm rung", () -> nightTimer = !nightTimer);
+        if (mode == NIGHT) option("Hẹn giờ · " + delaySeconds() + " s", layout.sheets::timer);
         if (mode == PHOTO && canProtect())
           option(check(protect) + "Giữ vùng sáng · EV tự động", this::toggleProtect);
         if (mode == PHOTO || mode == PEOPLE) {
@@ -1299,25 +1372,17 @@ public final class MainActivity extends Activity implements TextureView.SurfaceT
                   highRes = !highRes;
                   configure();
                 });
-          if (Probe.has(cc.get(EDGE_AVAILABLE_EDGE_MODES), EDGE_MODE_OFF))
+          if (can(EDGE_MODE) && Probe.has(cc.get(EDGE_AVAILABLE_EDGE_MODES), EDGE_MODE_OFF))
             option(
                 check(reduceEdges) + "Giảm tăng nét của máy",
                 () -> {
                   reduceEdges = !reduceEdges;
-                  repeat();
+                  applyControl(() -> reduceEdges = !reduceEdges);
                 });
         }
       }
-      if (Boolean.TRUE.equals(cc.get(FLASH_INFO_AVAILABLE)))
-        option(
-            check(torch) + "Đèn liên tục",
-            () -> {
-              torch = !torch;
-              releaseGuard();
-              repeat();
-            });
-    } else if (mode == NIGHT)
-      option(check(nightTimer) + "Hẹn 2 giây để giảm rung", () -> nightTimer = !nightTimer);
+      if (canFlash()) option(check(torch) + "Đèn liên tục", this::toggleLight);
+    } else if (mode == NIGHT) option("Hẹn giờ · " + delaySeconds() + " s", layout.sheets::timer);
     if (canColor()) option("Xử lý ảnh · " + engine.label, this::chooseEngine);
     if (canColor())
       option("Bảng màu · " + (applied() == null ? "Gốc" : applied().name), this::showLooks);
@@ -1425,7 +1490,8 @@ public final class MainActivity extends Activity implements TextureView.SurfaceT
             + Build.VERSION.RELEASE
             + "\n"
             + Build.DISPLAY
-            + "\n\nNét GT   0.1.0";
+            + "\n\nNét GT Lab   "
+            + VERSION;
     new AlertDialog.Builder(this)
         .setTitle("Camera2")
         .setMessage(s)
@@ -1478,6 +1544,8 @@ public final class MainActivity extends Activity implements TextureView.SurfaceT
         .setItems(
             names.toArray(new String[0]),
             (d, i) -> {
+              int oldIso = iso;
+              long oldTime = timeNs;
               if (i == 0) iso = 0;
               else {
                 if (iso == 0) {
@@ -1487,8 +1555,12 @@ public final class MainActivity extends Activity implements TextureView.SurfaceT
                 if (sensitivity) iso = vals.get(i - 1).intValue();
                 else timeNs = vals.get(i - 1);
               }
+              applyControl(
+                  () -> {
+                    iso = oldIso;
+                    timeNs = oldTime;
+                  });
               refresh();
-              repeat();
             })
         .show();
   }
@@ -1523,8 +1595,9 @@ public final class MainActivity extends Activity implements TextureView.SurfaceT
         .setItems(
             names.toArray(new String[0]),
             (d, i) -> {
+              int previous = wb;
               wb = vals.get(i);
-              repeat();
+              applyControl(() -> wb = previous);
             })
         .show();
   }
@@ -1540,12 +1613,15 @@ public final class MainActivity extends Activity implements TextureView.SurfaceT
     String note = lastEvent + (applied() == null ? "" : " | " + applied().metadata());
     Map<String, String> observations = new LinkedHashMap<>(seenLenses);
     String pacing = timing.summary();
+    String zoomSummary =
+        zoomFlow.summary() + " | method=" + (zoomMethod != null ? "ZOOM_RATIO" : "AUTO");
+    List<String> switches = zoomFlow.transitions();
     reporting = true;
     reportButton.setText("Đang đọc");
     diagnostics.execute(
         () -> {
           try {
-            String data = Probe.read(cm, sample, note, observations, pacing);
+            String data = Probe.read(cm, sample, note, observations, pacing, zoomSummary, switches);
             MediaFiles out =
                 MediaFiles.save(this, "json", s -> s.write(data.getBytes(StandardCharsets.UTF_8)));
             ui.post(
@@ -1603,6 +1679,13 @@ public final class MainActivity extends Activity implements TextureView.SurfaceT
       if (best == null || area(s) > area(best)) best = s;
     }
     return best == null ? small : best;
+  }
+
+  String videoLabel() {
+    if (output == null || !ready) return uhd ? "4K" : "Video";
+    if (output.getWidth() == 3840 && output.getHeight() == 2160) return "4K";
+    if (output.getWidth() == 1920 && output.getHeight() == 1080) return "FHD";
+    return output.toString();
   }
 
   Size videoSize(boolean ask4k) {
@@ -1664,9 +1747,11 @@ public final class MainActivity extends Activity implements TextureView.SurfaceT
   }
 
   boolean can60() {
-    if (rate(60) == null || videoSize(uhd) == null) return false;
+    if (!can(CONTROL_AE_TARGET_FPS_RANGE) || rate(60) == null || videoSize(uhd) == null)
+      return false;
     try {
-      return streams.getOutputMinFrameDuration(MediaRecorder.class, videoSize(uhd)) <= 16800000;
+      long duration = streams.getOutputMinFrameDuration(MediaRecorder.class, videoSize(uhd));
+      return duration > 0 && duration <= 16800000;
     } catch (Exception ex) {
       return false;
     }
@@ -1894,7 +1979,16 @@ public final class MainActivity extends Activity implements TextureView.SurfaceT
       if (region(CONTROL_MAX_REGIONS_AE) && can(CONTROL_AE_REGIONS) && !manual())
         b.set(CONTROL_AE_REGIONS, point);
     }
-    if (can(CONTROL_ZOOM_RATIO)) b.set(CONTROL_ZOOM_RATIO, zoom);
+    if (can(CONTROL_ZOOM_RATIO)) {
+      b.set(CONTROL_ZOOM_RATIO, zoom);
+      if (zoomMethod != null) {
+        try {
+          b.set(zoomMethod, METHOD_ZOOM_RATIO);
+        } catch (IllegalArgumentException | UnsupportedOperationException unsupported) {
+          zoomMethod = null;
+        }
+      }
+    }
     if (manual()) {
       b.set(CONTROL_AE_MODE, CONTROL_AE_MODE_OFF);
       b.set(SENSOR_SENSITIVITY, iso);
@@ -1905,29 +1999,34 @@ public final class MainActivity extends Activity implements TextureView.SurfaceT
     } else {
       if (can(CONTROL_AE_EXPOSURE_COMPENSATION))
         b.set(CONTROL_AE_EXPOSURE_COMPENSATION, ev + autoEv);
-      if (Probe.has(
-          cc.get(CONTROL_AE_AVAILABLE_ANTIBANDING_MODES), CONTROL_AE_ANTIBANDING_MODE_AUTO))
+      if (can(CONTROL_AE_ANTIBANDING_MODE)
+          && Probe.has(
+              cc.get(CONTROL_AE_AVAILABLE_ANTIBANDING_MODES), CONTROL_AE_ANTIBANDING_MODE_AUTO))
         b.set(CONTROL_AE_ANTIBANDING_MODE, CONTROL_AE_ANTIBANDING_MODE_AUTO);
     }
-    if (mode == PRO && Probe.has(cc.get(CONTROL_AWB_AVAILABLE_MODES), wb))
+    if (mode == PRO && can(CONTROL_AWB_MODE) && Probe.has(cc.get(CONTROL_AWB_AVAILABLE_MODES), wb))
       b.set(CONTROL_AWB_MODE, wb);
     if (mode == NIGHT || mode == PEOPLE) {
       int scene = mode == NIGHT ? CONTROL_SCENE_MODE_NIGHT : CONTROL_SCENE_MODE_FACE_PRIORITY;
-      if (Probe.has(cc.get(CONTROL_AVAILABLE_SCENE_MODES), scene)
+      if (can(CONTROL_MODE)
+          && can(CONTROL_SCENE_MODE)
+          && Probe.has(cc.get(CONTROL_AVAILABLE_SCENE_MODES), scene)
           && Probe.has(cc.get(CONTROL_AVAILABLE_MODES), CONTROL_MODE_USE_SCENE_MODE)) {
         b.set(CONTROL_MODE, CONTROL_MODE_USE_SCENE_MODE);
         b.set(CONTROL_SCENE_MODE, scene);
       }
       if (mode == PEOPLE
+          && can(STATISTICS_FACE_DETECT_MODE)
           && Probe.has(
               cc.get(STATISTICS_INFO_AVAILABLE_FACE_DETECT_MODES),
               STATISTICS_FACE_DETECT_MODE_SIMPLE))
         b.set(STATISTICS_FACE_DETECT_MODE, STATISTICS_FACE_DETECT_MODE_SIMPLE);
     }
-    if (torch) b.set(FLASH_MODE, FLASH_MODE_TORCH);
+    if (torch && canFlash()) b.set(FLASH_MODE, FLASH_MODE_TORCH);
     boolean eis =
         video
             && steady
+            && can(CONTROL_VIDEO_STABILIZATION_MODE)
             && Probe.has(
                 cc.get(CONTROL_AVAILABLE_VIDEO_STABILIZATION_MODES),
                 CONTROL_VIDEO_STABILIZATION_MODE_ON);
@@ -1996,38 +2095,95 @@ public final class MainActivity extends Activity implements TextureView.SurfaceT
   private CaptureRequest.Builder fastPreview;
 
   private boolean repeatZoom() {
-    if (!ready || session == null || !can(CONTROL_ZOOM_RATIO)) return false;
-    try {
-      if (fastPreview == null) fastPreview = previewRequest();
-      fastPreview.set(CONTROL_ZOOM_RATIO, zoom);
-      session.setRepeatingRequest(fastPreview.build(), stats, ui);
-      return true;
-    } catch (Exception refused) {
-      fastPreview = null;
-      return false;
-    }
+    return can(CONTROL_ZOOM_RATIO) && submitPreview(true);
   }
 
   boolean repeat() {
+    zoomFlow.supersede();
     fastPreview = null;
+    return submitPreview(false);
+  }
+
+  private boolean submitPreview(boolean zoomOnly) {
     if (!ready || session == null) return false;
-    try {
-      session.setRepeatingRequest(previewRequest().build(), stats, ui);
-      return true;
-    } catch (Exception e) {
-      failure("ROM từ chối thiết lập", e);
-      return false;
+    for (int attempt = 0; attempt < 2; attempt++) {
+      try {
+        CaptureRequest.Builder b;
+        if (zoomOnly) {
+          if (fastPreview == null) fastPreview = previewRequest();
+          b = fastPreview;
+          b.set(CONTROL_ZOOM_RATIO, zoom);
+          b.setTag(zoomFlow.command(SystemClock.elapsedRealtime(), zoom));
+        } else b = previewRequest();
+        session.setRepeatingRequest(b.build(), stats, ui);
+        if (zoomOnly) zoomFlow.sent();
+        return true;
+      } catch (Exception e) {
+        fastPreview = null;
+        if (zoomMethod != null && attempt == 0) {
+          zoomMethod = null;
+          continue;
+        }
+        if (!zoomOnly) failure("ROM từ chối thiết lập", e);
+        return false;
+      }
     }
+    return false;
   }
 
   final CameraCaptureSession.CaptureCallback stats =
       new CameraCaptureSession.CaptureCallback() {
+        @Override
+        public void onCaptureFailed(
+            CameraCaptureSession s, CaptureRequest r, CaptureFailure error) {
+          if (s != session || !ready || busy || error.getReason() == CaptureFailure.REASON_FLUSHED)
+            return;
+          Object tag = r.getTag();
+          if (tag instanceof ZoomFlow.Command && !zoomFlow.current((ZoomFlow.Command) tag)) return;
+          if (zoomMethod != null && r.get(zoomMethod) != null) {
+            zoomMethod = null;
+            fastPreview = null;
+            if (tag instanceof ZoomFlow.Command ? repeatZoom() : repeat()) return;
+          }
+          if (tag instanceof ZoomFlow.Command) rejectZoom(1f);
+        }
+
         @Override
         public void onCaptureCompleted(
             CameraCaptureSession s, CaptureRequest r, TotalCaptureResult result) {
           long now = SystemClock.elapsedRealtime();
           if (s != session) return;
           Float actualZoom = result.get(CaptureResult.CONTROL_ZOOM_RATIO);
+          String lens = result.get(CaptureResult.LOGICAL_MULTI_CAMERA_ACTIVE_PHYSICAL_ID);
+          ZoomFlow.Command cmd =
+              r.getTag() instanceof ZoomFlow.Command ? (ZoomFlow.Command) r.getTag() : null;
+          boolean changed =
+              zoomFlow.observe(
+                  result.getFrameNumber(),
+                  now,
+                  cmd,
+                  id,
+                  lens,
+                  actualZoom,
+                  result.get(CaptureResult.SENSOR_FRAME_DURATION));
+          if (ready && !busy && !zoomRow.moving() && zoomFlow.clamped(cmd)) {
+            rejectZoom(zoom);
+            return;
+          }
+          if ((changed || lens == null && zoomRow.dial.lensName != null)
+              && zoomRow.dial.isShown()) {
+            zoomRow.dial.lensName = moduleLabel(lens);
+            zoomRow.dial.invalidate();
+          }
+          if (changed && lens != null)
+            seenLenses.put(
+                id + "/" + lens,
+                "lens="
+                    + lens
+                    + " | zoom="
+                    + actualZoom
+                    + " | mm="
+                    + result.get(CaptureResult.LENS_FOCAL_LENGTH));
           if (actualZoom != null && Math.abs(actualZoom - zoom) > .04f) return;
           Float requestedZoom = r.get(CONTROL_ZOOM_RATIO);
           if (requestedZoom != null && Math.abs(requestedZoom - zoom) > .005f) return;
@@ -2050,13 +2206,12 @@ public final class MainActivity extends Activity implements TextureView.SurfaceT
             }
           }
           lastStats = result;
-          if (now - lastHud < 260) return;
+          if (!changed && now - lastHud < 260) return;
           lastHud = now;
           Integer sens = result.get(CaptureResult.SENSOR_SENSITIVITY);
           Long t = result.get(CaptureResult.SENSOR_EXPOSURE_TIME);
           if (sens != null) autoIso = sens;
           if (t != null) autoTime = t;
-          String lens = result.get(CaptureResult.LOGICAL_MULTI_CAMERA_ACTIVE_PHYSICAL_ID);
           String caption = "ISO " + (sens == null ? "—" : sens) + "   " + speed(t == null ? 0 : t);
           live =
               caption
@@ -2123,6 +2278,7 @@ public final class MainActivity extends Activity implements TextureView.SurfaceT
   }
 
   void focus(float x, float y) {
+    zoomRow.flush();
     if (vendor != null
         || !ready
         || busy
@@ -2250,8 +2406,10 @@ public final class MainActivity extends Activity implements TextureView.SurfaceT
     if (key == KeyEvent.KEYCODE_VOLUME_UP || key == KeyEvent.KEYCODE_VOLUME_DOWN) {
       int action = prefs.getInt("volume", 0);
       if (action == 2) return super.onKeyDown(key, e);
-      if (action == 1) setZoom(zoom * (key == KeyEvent.KEYCODE_VOLUME_UP ? 1.1f : 1 / 1.1f));
-      else if (e.getRepeatCount() == 0) shoot();
+      if (action == 1) {
+        zoomRow.scaleBy(key == KeyEvent.KEYCODE_VOLUME_UP ? 1.1f : 1 / 1.1f);
+        zoomRow.finish();
+      } else if (e.getRepeatCount() == 0) shoot();
       return true;
     }
     return super.onKeyDown(key, e);
@@ -2277,7 +2435,11 @@ public final class MainActivity extends Activity implements TextureView.SurfaceT
     busy = true;
     refresh();
     int ticket = ++captureIndex;
-    countdown(ticket, timerSeconds > 0 ? timerSeconds : mode == NIGHT && nightTimer ? 2 : 0);
+    countdown(ticket, delaySeconds());
+  }
+
+  int delaySeconds() {
+    return timerSeconds > 0 ? timerSeconds : mode == NIGHT && nightTimer ? 2 : 0;
   }
 
   void countdown(int ticket, int left) {

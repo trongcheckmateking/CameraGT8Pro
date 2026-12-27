@@ -203,7 +203,9 @@ final class Clarity {
         suffix = engine != Engine.GT ? "_" + engine.name() : profile != null ? "_GT" : "_TRONG";
       dst.setAttribute(
           TAG_SOFTWARE,
-          "NetGT Lab 0.10.0 "
+          "NetGT Lab "
+              + MainActivity.VERSION
+              + " "
               + engine.name()
               + " D"
               + strength

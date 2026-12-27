@@ -102,7 +102,7 @@ final class CameraSheets {
     int[] kinds =
         modes
             ? new int[] {LENS, SHUTTER, SOFT, PALETTE, TUNE, FRAME, OPEN, GRID}
-            : new int[] {FORMAT, MARK, hdr ? HDR : LIGHT, CLOCK, STACK, STAMP, GEAR};
+            : new int[] {FORMAT, MARK, hdr ? HDR : SUN, CLOCK, STACK, STAMP, GEAR};
     int[] modesBySlot = {NIGHT, PHOTO, PEOPLE, GR, PRO, XPAN, VIDEO, PHOTO};
     for (int row = 0; row < 2; row++) {
       LinearLayout line = a.line(false);
@@ -147,16 +147,11 @@ final class CameraSheets {
               if (a.cc == null || a.blocked()) return;
               if (modes) {
                 if (key == 7) {
-                  if (a.mode != PHOTO) {
-                    a.selectMode(PHOTO);
-                  }
-                  if (a.vendor != null) {
+                  if (a.vendor != null && a.mode == PHOTO) {
                     a.say("Tắt HDR từ ROM để đổi độ phân giải");
                     return;
                   }
-                  a.highRes = !a.highRes;
-                  a.configure();
-                  a.refresh();
+                  a.selectMode(PHOTO, a.mode != PHOTO || !a.highRes);
                 } else a.selectMode(modesBySlot[key]);
               } else if (key == 2 && !hdr) a.toggleProtect();
               else shortcut(key);
@@ -214,13 +209,20 @@ final class CameraSheets {
   }
 
   void timer() {
+    boolean night = a.mode == NIGHT;
+    int[] durations = night ? new int[] {0, 2, 3, 10} : new int[] {0, 3, 10};
     new AlertDialog.Builder(a)
         .setTitle("Hẹn giờ")
         .setItems(
-            new String[] {"Tắt", "3 giây", "10 giây"},
+            night
+                ? new String[] {"Tắt", "2 giây", "3 giây", "10 giây"}
+                : new String[] {"Tắt", "3 giây", "10 giây"},
             (d, i) -> {
-              a.timerSeconds = new int[] {0, 3, 10}[i];
-              a.say(i == 0 ? "Đã tắt hẹn giờ" : a.timerSeconds + " giây");
+              int seconds = durations[i];
+              if (night) a.nightTimer = seconds == 2;
+              a.timerSeconds = seconds == 2 ? 0 : seconds;
+              a.refresh();
+              a.say(seconds == 0 ? "Đã tắt hẹn giờ" : seconds + " giây");
             })
         .show();
   }
@@ -444,10 +446,14 @@ final class CameraSheets {
       pick(g, "Quay lại cài đặt chung", "", () -> showTab(0));
     } else if (which == 1) {
       LinearLayout g = group("");
+      if (a.mode == VIDEO) {
+        pick(g, "Mở tùy chỉnh Ảnh", "Chuyển sang Ảnh", () -> advanced(PHOTO));
+        return;
+      }
       pick(
           g,
-          "Phương pháp chụp",
-          a.timerSeconds > 0 ? a.timerSeconds + " giây" : "Tắt",
+          "Hẹn giờ",
+          a.delaySeconds() > 0 ? a.delaySeconds() + " giây" : "Tắt",
           () -> {
             close();
             timer();
@@ -470,27 +476,28 @@ final class CameraSheets {
               close();
               a.zoomRow.openDial();
             });
-      if (a.clarity && a.adapt != Optics.Light.OFF)
+      if (a.process() && a.adapt != Optics.Light.OFF)
         toggle(
             g,
             "Ước lượng màn trắng",
             "Tự điều chỉnh mức giảm màn trắng trên JPEG ở Ảnh và Chân dung.",
             a.automaticEdit,
             () -> save("smartEdit", a.automaticEdit = !a.automaticEdit));
-      toggle(
-          g,
-          "Giảm màn trắng",
-          "Bảo vệ vùng sáng và màu da.",
-          a.clarity,
-          () -> save("tone", a.clarity = !a.clarity));
-      if (a.adapt != Optics.Light.OFF)
+      if (a.canColor() && (a.mode == PHOTO || a.mode == PEOPLE))
+        toggle(
+            g,
+            "Giảm màn trắng",
+            "Bảo vệ vùng sáng và màu da.",
+            a.clarity,
+            () -> save("tone", a.clarity = !a.clarity));
+      if (a.canColor() && a.adapt != Optics.Light.OFF)
         toggle(
             g,
             "Chi tiết phong cảnh",
             "Giữ kết cấu, hạn chế quầng sáng.",
             a.detail,
             () -> save("detail", a.detail = !a.detail));
-      if (a.adapt == Optics.Light.AUTO)
+      if (a.canColor() && a.adapt == Optics.Light.AUTO && a.mode != NIGHT)
         toggle(
             g,
             "Cảnh đêm tự động",
@@ -500,12 +507,13 @@ final class CameraSheets {
       pick(g, "Tùy chỉnh nâng cao", MODES[a.mode], this::advanced);
     } else {
       LinearLayout g = group("");
-      toggle(
-          g,
-          "Khóa mức zoom",
-          "Giữ mức zoom khi quay. ROM vẫn có thể đổi ống kính.",
-          a.lockZoom,
-          () -> save("lockZoom", a.lockZoom = !a.lockZoom));
+      if (a.zoomRange.getUpper() > a.zoomRange.getLower())
+        toggle(
+            g,
+            "Khóa mức zoom",
+            "Giữ mức zoom khi quay. ROM vẫn có thể đổi ống kính.",
+            a.lockZoom,
+            () -> save("lockZoom", a.lockZoom = !a.lockZoom));
       if (a.cc != null
           && a.can(CaptureRequest.CONTROL_AWB_LOCK)
           && Boolean.TRUE.equals(a.cc.get(CameraCharacteristics.CONTROL_AWB_LOCK_AVAILABLE)))
@@ -515,15 +523,16 @@ final class CameraSheets {
             "Giữ màu khi quay video.",
             a.awbLock,
             () -> save("wbLock", a.awbLock = !a.awbLock));
-      if (a.cc != null && a.flexibleRate() != null)
+      if (a.cc != null && !a.fps60 && a.flexibleRate() != null)
         toggle(
             g,
             "Tốc độ khung hình thích ứng",
             "Dùng dải FPS do ROM công bố cho video 30 fps.",
             a.flexible,
             () -> {
-              save("adaptiveFps", a.flexible = !a.flexible);
-              if (a.mode == VIDEO) a.repeat();
+              a.flexible = !a.flexible;
+              if (a.mode == VIDEO && !a.applyControl(() -> a.flexible = !a.flexible)) return;
+              save("adaptiveFps", a.flexible);
             });
       pick(
           g,
@@ -534,8 +543,19 @@ final class CameraSheets {
             a.prefs.edit().putInt("bitrate", a.bitrate).apply();
             showTab(2);
           });
-      pick(g, "Tùy chỉnh nâng cao", a.mode == VIDEO ? "Video" : "Máy ảnh", this::advanced);
+      pick(
+          g,
+          "Tùy chỉnh nâng cao",
+          a.mode == VIDEO ? "Video" : "Chuyển sang Video",
+          () -> advanced(VIDEO));
     }
+  }
+
+  void advanced(int target) {
+    close();
+    if (a.blocked() || a.cc == null) return;
+    a.selectMode(target);
+    if (a.mode == target) a.options();
   }
 
   void advanced() {

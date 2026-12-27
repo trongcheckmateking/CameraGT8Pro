@@ -1,14 +1,16 @@
 # CameraGT8Pro
 
-**Nét GT Lab 0.10.0** là ứng dụng Camera2 thử nghiệm cho realme GT 8 Pro nội địa (RMX5200). Bản Android và bản mô phỏng web dùng chung 25 công thức màu sRGB. Mọi xử lý ảnh diễn ra trên thiết bị. Không cần root hay thay ROM.
+**Nét GT Lab 0.11.0** là ứng dụng Camera2 thử nghiệm cho realme GT 8 Pro nội địa (RMX5200). Bản Android và bản mô phỏng web dùng chung 25 công thức màu sRGB. Mọi xử lý ảnh diễn ra trên thiết bị. Không cần root hay thay ROM.
+
+[Rà soát chức năng APK 0.11.0](docs/audit-0.11.md) · [Cách đo chuyển ống kính trên máy](docs/zoom.md)
 
 ## Vòng zoom và chuyển chế độ
 
 ![Vòng zoom 0,67× đến 20× trên bản mô phỏng](docs/zoom.png)
 
-- Chạm một mốc để chuyển thẳng. Kéo ngang trên hàng tiêu cự hoặc kéo lên để tăng zoom, kéo xuống để giảm. Giữ khoảng 0,3 giây để mở vòng zoom rồi rê theo cung tròn. Vẫn có thể chụm hai ngón trên khung ngắm. Mục **Cài đặt → Ảnh → Tiêu cự ống kính** mở vòng này.
+- Trên Android, chạm một mốc để chuyển dần đến tiêu cự đã chọn. Kéo ngang trên hàng tiêu cự hoặc kéo lên để tăng zoom, kéo xuống để giảm. Giữ khoảng 0,3 giây để mở vòng zoom rồi rê theo cung tròn. Vẫn có thể chụm hai ngón trên khung ngắm. Mục **Cài đặt → Ảnh → Tiêu cự ống kính** mở vòng này khi đang chụp và camera cho phép zoom. Nếu tắt hiệu ứng Android, chạm mốc áp dụng trực tiếp, còn thao tác kéo vẫn bám theo nhịp camera.
 - Hàng tiêu cự lấy giới hạn từ Camera2. Bản mô phỏng dùng dải 0,67× đến 20× của camera sau trên một máy nội địa. Đây là dải zoom được công bố cho ứng dụng, gồm cả phần cắt kỹ thuật số. Tên ống kính trên vòng chỉ hiện khi xác định được từ metadata camera vật lý.
-- **Giữ sáng** tự giảm EV khi vùng sáng có nguy cơ cháy. Mục này xuất hiện nếu ROM thiếu chế độ HDR và hỗ trợ bù sáng. Nét GT chỉ đưa chế độ ROM vào menu khi tìm được cặp kích thước xem trước và JPEG tương thích. Mục **Độ phân giải** chỉ xuất hiện nếu có mức JPEG thường lớn hơn.
+- **Giữ sáng** có biểu tượng mặt trời. Tính năng này tự giảm EV khi vùng sáng có nguy cơ cháy. Mục này xuất hiện nếu ROM thiếu chế độ HDR và hỗ trợ bù sáng. Nét GT chỉ đưa chế độ ROM vào menu khi tìm được cặp kích thước xem trước và JPEG tương thích. Mục **Độ phân giải** chỉ xuất hiện nếu có mức JPEG thường lớn hơn.
 - Khi bộ nhớ cho phép, ứng dụng có thể xử lý tối đa hai tệp JPEG nối tiếp trong nền. Vòng nhỏ trên nút thư viện báo đang lưu. RAW, tệp lớn và chế độ ROM vẫn dùng đường lưu riêng. Chờ thông báo lưu xong trước khi buộc dừng ứng dụng.
 - [Cách kiểm tra nhịp khung ngắm và ống kính](docs/zoom.md). [Giao diện và tài liệu đối chiếu từ bản 0.9.0](docs/coloros.md).
 
