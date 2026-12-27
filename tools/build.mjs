@@ -40,6 +40,10 @@ const code =
   "\n" +
   read("web/strip.js") +
   "\n" +
+  read("web/veil.js") +
+  "\n" +
+  read("web/control.js") +
+  "\n" +
   read("web/main.js");
 const html = read("web/template.html")
   .replace("%%FONT%%", () => font)
@@ -52,7 +56,9 @@ const html = read("web/template.html")
       "\n" +
       read("web/studio.css") +
       "\n" +
-      read("web/strip.css"),
+      read("web/strip.css") +
+      "\n" +
+      read("web/control.css"),
   )
   .replace("%%IMAGES%%", () => JSON.stringify(pics))
   .replace("%%JS%%", () => code);

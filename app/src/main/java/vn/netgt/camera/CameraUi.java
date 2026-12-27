@@ -43,6 +43,8 @@ final class CameraUi {
   }
 
   HorizontalScrollView strip;
+  FramingOverlay framing;
+  CameraSheets sheets;
   Glyph lamp;
   Glyph palette, frameButton;
   QuickPalette quick;
@@ -80,14 +82,9 @@ final class CameraUi {
           expanded = !expanded;
           sync();
         });
-    a.grid = new Glyph(a, GRID, "Lưới căn ảnh");
-    a.grid.setSelected(a.prefs.getBoolean("grid", true));
-    a.grid.setOnClickListener(
-        v -> {
-          v.setSelected(!v.isSelected());
-          a.guide.setSelected(v.isSelected());
-          a.prefs.edit().putBoolean("grid", v.isSelected()).apply();
-        });
+    a.grid = new Glyph(a, GRID, "Gợi ý góc chụp");
+    a.grid.setOnClickListener(v -> framing.toggle());
+    sheets = new CameraSheets(a);
     a.camName = a.chip("Ống kính", INK, 0x99000000);
     a.camName.setSingleLine();
     a.camName.setAutoSizeTextTypeUniformWithConfiguration(
@@ -95,7 +92,7 @@ final class CameraUi {
     a.camName.setEllipsize(android.text.TextUtils.TruncateAt.END);
     a.camName.setOnClickListener(v -> a.chooseCamera());
     a.tune = new Glyph(a, MENU, "Tùy chỉnh");
-    a.tune.setOnClickListener(v -> a.options());
+    a.tune.setOnClickListener(v -> sheets.quick());
     LinearLayout left = a.line(false);
     left.setBackground(a.bg(0xff0d0d0d, 25));
     Glyph lens = new Glyph(a, LENS, "Chọn ống kính");
@@ -178,8 +175,11 @@ final class CameraUi {
     a.texture.setSurfaceTextureListener(a);
     a.frame.addView(a.texture, a.overlay(-1, -1, Gravity.CENTER, 0));
     a.guide = new Glyph(a, GUIDES, "Khung hình");
-    a.guide.setSelected(a.grid.isSelected());
+    a.guide.setSelected(a.prefs.getBoolean("grid", true));
     a.frame.addView(a.guide, a.overlay(-1, -1, Gravity.CENTER, 0));
+    framing = new FramingOverlay(a);
+    a.frame.addView(framing, a.overlay(-1, -1, Gravity.CENTER, 0));
+    a.frame.addView(framing.status, a.overlay(-1, -2, Gravity.TOP | Gravity.CENTER_HORIZONTAL, 15));
     bindGestures();
     a.stage.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> a.fit());
     a.quality = a.chip("JPEG", INK, 0x98000000);
@@ -279,6 +279,9 @@ final class CameraUi {
       t.setPadding(a.dp(8), 0, a.dp(8), 0);
       tabs.addView(t, a.lp(-2, 48, 0));
     }
+    TextView more = a.label("THÊM NỮA", 14, INK);
+    more.setOnClickListener(v -> sheets.more());
+    tabs.addView(more, 5, a.lp(112, 48, 0));
     strip.addView(tabs);
     strip.addOnLayoutChangeListener(
         (v, x, y, r, b, ox, oy, or, ob) -> {
@@ -328,6 +331,7 @@ final class CameraUi {
 
   void sync() {
     boolean pan = a.mode == XPAN;
+    if (pan || quick.open || a.blocked() || !a.ready) framing.stop();
     if (quick.open && (!a.canColor() || pan)) {
       quick.close();
       return;

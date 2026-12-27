@@ -20,6 +20,7 @@ https://images.unsplash.com/photo-1542051841857-5f90071e7989
 <body>
 <svg style="position:absolute;width:0;height:0;overflow:hidden" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
 <defs>
+<defs><linearGradient id="prism" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#4ccffa"/><stop offset=".5" stop-color="#ff78ad"/><stop offset="1" stop-color="#ffe142"/></linearGradient></defs>
 <symbol id="i-logo" viewBox="0 0 28 28"><path d="M4 9V4h5m10 0h5v5m0 10v5h-5M9 24H4v-5" stroke-width="2.65"/><circle cx="14" cy="14" r="5.5" stroke="white" stroke-width="2.3"/></symbol>
 <symbol id="i-reset" viewBox="0 0 24 24"><path d="M3.5 10a8.6 8.6 0 1 1 1.8 7M3.5 4v6h6"/></symbol>
 <symbol id="i-copy" viewBox="0 0 24 24"><rect x="8.5" y="8.5" width="12" height="12" rx="2.5"/><path d="M15 5V4.7A1.7 1.7 0 0 0 13.3 3H5a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h.5"/></symbol>
@@ -77,6 +78,7 @@ https://images.unsplash.com/photo-1542051841857-5f90071e7989
       <div id="view" tabindex="0" role="button" aria-label="Chạm lấy nét, vuốt ngang để đổi chế độ, chụm để zoom">
        <div id="imageCard"><canvas id="scene"></canvas><canvas id="plain" hidden></canvas></div>
        <canvas id="leftPeek" class="peek" hidden></canvas><canvas id="rightPeek" class="peek" hidden></canvas>
+       <div id="composition" hidden><div id="scanText" role="status"></div><i id="targetPoint"></i><i id="aimPoint"></i></div>
        <div class="guides" hidden></div><i id="reticle"></i>
       </div>
       <div id="lookBadge">
@@ -117,6 +119,7 @@ https://images.unsplash.com/photo-1542051841857-5f90071e7989
       </div>
      </section>
      <div class="nav"></div>
+     <div id="cameraSheet" role="dialog" aria-modal="true" hidden></div>
      <div id="popup" hidden><section role="dialog" aria-modal="true" aria-labelledby="ptitle">
       <div id="phead"><h3 id="ptitle"></h3><button id="shutpop" aria-label="Đóng"><svg><use href="#i-close"/></svg></button></div><div id="content"></div></section></div>
     </div>

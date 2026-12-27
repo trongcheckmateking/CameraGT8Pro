@@ -2,6 +2,12 @@
 
 Xem [hiệu chỉnh từ ảnh review và kiểm thử 0.4.0](calibration.md).
 
+## Bố cục và xử lý thích ứng từ 0.9.0
+
+Xem [thông tin từ realme và OPPO cùng quy trình kiểm tra trên máy](coloros.md). `Framing` dùng 6 mẫu từ luồng xem trước, tối đa 16 lần thử. `FocusPolicy` dùng mức zoom, độ sáng và khoảng cách nét để tính kích thước vùng đo và giới hạn chờ khi chụp. `Shot` giữ các lựa chọn độc lập cho từng ảnh trong hàng đợi.
+
+Chạy `python3 tools/train_veil.py` với NumPy để kiểm tra lại hệ số mô hình. Nếu thay đổi, cập nhật cả `Optics.Veil` và `web/veil.js`, sau đó chạy `bash tests/run.sh` để so sánh hai bản. Xem [kết quả 14 ảnh mẫu](validation-0.9.csv) cho phiên bản này.
+
 ## Màn hình Ảnh từ 0.8.0
 
 - Chạm **Ảnh** từ chế độ khác để chuyển chế độ. Khi đang ở **Ảnh**, chạm thêm một lần để mở danh sách xử lý. Chặn khi máy bận hoặc `canColor()` không cho phép. Web và Android cùng bỏ bộ đếm thời gian nhấn giữ.

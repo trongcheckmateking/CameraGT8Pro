@@ -28,9 +28,9 @@ const nav = [
   ["photo", "Ảnh", "照片"],
   ["gr", "RICOH GR", "理光GR"],
   ["people", "Chân dung", "人像"],
+  ["more", "Thêm nữa", "更多"],
   ["xpan", "XPan", "XPan"],
   ["high", "Hi-Res", "高像素"],
-  ["more", "Thêm", "更多"],
 ];
 const modeName = () => nav.find((x) => x[0] === mode)?.[cn ? 2 : 1] || "XPan";
 const init = (bank = 0, id = -1) => ({ id, bank, amount: 100, tone: 0, chroma: 0, light: 0 });
@@ -369,6 +369,7 @@ listen("copy", async () => {
 const sampleUrl = () => (sc === 3 ? user : photos[sc]);
 function load(n, pin = false) {
   if (pin) pinned = true;
+  stopSuggestion();
   const id = ++sourceNo,
     img = new Image(),
     url = n === 3 ? user : photos[n];
@@ -377,6 +378,7 @@ function load(n, pin = false) {
     sc = n;
     const big = scratch(img, 1500);
     source = { big, small: scratch(img, 520), tile: scratch(img, 148) };
+    source.veil = measureVeil(source.small.data);
     tiles.clear();
     draw($("plain"), big, -1, 0, 0, 0);
     swatches();
@@ -424,7 +426,9 @@ function transform() {
   for (let c of [$("scene"), $("plain"), $("leftPeek"), $("rightPeek")]) {
     c.style.transformOrigin = sc === 1 ? "50% 17%" : "50% 50%";
     c.style.transform = "scale(" + (front ? -v : v) + "," + v + ")";
-    c.style.filter = "brightness(" + Math.pow(2, ex / 4.5) + ")";
+    const gain = (options9.texture ? 0.045 : 0) + (options9.hdr ? -0.07 : 0);
+    c.style.filter =
+      "brightness(" + Math.pow(2, ex / 4.5) * (options9.hdr ? 1.09 : 1) + ") contrast(" + (1 + gain) + ")";
   }
   $("ev").value = ex;
   $("ev").style.setProperty("--pos", ((ex + 6) / 12) * 100 + "%");
@@ -474,6 +478,9 @@ function grTap(base, alt) {
   zoomDraw();
 }
 function setZ(n) {
+  if (video && options9.lock) return;
+  stopSuggestion();
+  const prevLevel = correctionLevel();
   zoom =
     mode === "gr"
       ? n > 34
@@ -481,6 +488,10 @@ function setZ(n) {
         : 28
       : clamp(Math.round(n * 10) / 10, front || mode === "people" ? 1 : 0.6, front ? 2 : 6);
   zoomDraw();
+  if (prevLevel !== correctionLevel()) {
+    swatches();
+    paint();
+  }
 }
 function center() {
   const b = q("#modes [aria-pressed=true]");
@@ -504,8 +515,11 @@ function tabs() {
 }
 // Only GR and XPan keep their own selections. Return to the last everyday look when leaving.
 function change(k) {
+  stopSuggestion();
+  closeSheet();
   if (busy()) return;
   if (k === "more") return more();
+  tiles.clear();
   if (k === mode) return;
   if (quickOpen()) quickPalette(false);
   reticle?.cancel();
@@ -601,17 +615,7 @@ function tools() {
       live,
     ).classList.toggle("off", !live);
     ev();
-    act(
-      "toggleGrid",
-      "Lưới 3 × 3",
-      icon("grid"),
-      () => {
-        grid = !grid;
-        show(q(".guides"), grid);
-        tools();
-      },
-      grid,
-    );
+    act("compose", "Gợi ý góc chụp", icon("grid"), suggestAngle, !!guideTimer);
     act("menu", "Tùy chọn", icon("dots"), settings);
     return;
   }
@@ -711,20 +715,7 @@ function details(text) {
   p.textContent = text;
   $("content").appendChild(p);
 }
-function more() {
-  pop("Chế độ chụp");
-  for (let [k, v, z] of nav.slice(0, -1))
-    line(
-      cn ? z : v,
-      k === mode ? "✓" : k === "xpan" ? "65:24" : k === "high" ? resolution + " MP" : "›",
-      () => {
-        close();
-        change(k);
-      },
-    );
-  line("Tùy chọn", "›", settings);
-}
-function settings() {
+function advancedSettings() {
   pop("Tùy chọn");
   if (!["video", "high"].includes(mode)) line("Xử lý ảnh", engines[engine][0] + "  ›", enginePicker);
   if (!["video", "high"].includes(mode))
@@ -736,30 +727,33 @@ function settings() {
     line("Ảnh động", live ? "Bật" : "Tắt", () => {
       live = !live;
       tools();
-      settings();
+      advancedSettings();
     });
   line("Lưới 3 × 3", grid ? "Bật" : "Tắt", () => {
     grid = !grid;
     show(q(".guides"), grid);
     tools();
-    settings();
+    advancedSettings();
   });
   line("Hẹn giờ", delay ? delay + " giây" : "Tắt", () => {
     delay = delay === 0 ? 3 : delay === 3 ? 10 : 0;
-    settings();
+    advancedSettings();
   });
   if (!["video", "xpan", "gr"].includes(mode))
     line("Tỉ lệ khung ngắm", ["Tự động", "4:3", "1:1", "16:9"][ratio], () => {
       ratio = (ratio + 1) % 4;
       fit();
-      settings();
+      advancedSettings();
     });
   line("Nhãn chế độ", cn ? "中文" : "Tiếng Việt", () => {
     cn = !cn;
     tabs();
-    settings();
+    advancedSettings();
   });
-  line("Tất cả chế độ", "›", more);
+  line("Tất cả chế độ", "›", () => {
+    close();
+    more();
+  });
   line("Đặt lại mô phỏng", "↺", () => {
     close();
     reset();
@@ -856,6 +850,7 @@ function timer() {
     String(Math.floor(sec / 60)).padStart(2, "0") + ":" + String(sec % 60).padStart(2, "0");
 }
 function shoot() {
+  stopSuggestion();
   if (mode === "video") {
     if (video) {
       timer();
@@ -979,6 +974,7 @@ view.onpointerup = (e) => {
     r = view.getBoundingClientRect();
   f.style.left = ((e.clientX - r.left) * 100) / r.width + "%";
   f.style.top = ((e.clientY - r.top) * 100) / r.height + "%";
+  if (options9.suggest && mode === "night") tips("Giữ máy ổn định khi chụp đêm");
   reticle?.cancel();
   reticle = animate(
     f,
@@ -1046,6 +1042,9 @@ listen("shutter", (e) => {
   dragged = false;
 });
 function reset() {
+  closeSheet();
+  stopSuggestion();
+  options9 = defaults();
   if (quickOpen()) quickPalette(false);
   clearInterval(tick);
   clearInterval(count);
@@ -1084,6 +1083,16 @@ listen("reset", () => {
 });
 window.addEventListener("keydown", (e) => {
   if ($("dialog").open || $("frameEditor").open) return;
+  if (e.key === "Escape" && activeSheet) {
+    if (sheetPage === 3 && activeSheet === "preferences") preferences(0);
+    else closeSheet();
+    return;
+  }
+  if (e.key === "Escape" && guideTimer) {
+    stopSuggestion();
+    return;
+  }
+  if (activeSheet) return;
   if (e.key === "Escape") {
     if (ed()) editor(false);
     else if (!$("popup").hidden) close();
@@ -1119,3 +1128,9 @@ if (selectedLook >= 0) pick(selectedLook);
 if (query.get("palette") === "1" && mode !== "xpan") quickPalette(true);
 if (query.get("soft") === "1" && quickOpen()) openLights(true);
 document.fonts.ready.then(fit);
+if (mode === "photo" && !quickOpen()) {
+  if (query.get("settings") === "general") preferences(0);
+  if (query.get("settings") === "photo") preferences(1);
+  if (query.get("settings") === "video") preferences(2);
+  if (query.get("menu") === "1") quickMenu();
+}

@@ -19,11 +19,18 @@ final class Glyph extends View {
       RESET = 12,
       SOFT = 13,
       FRAME = 14,
-      LENS = 15;
+      LENS = 15,
+      FORMAT = 16,
+      HDR = 17,
+      CLOCK = 18,
+      STACK = 19,
+      STAMP = 20,
+      GEAR = 21;
   static final int INK = 0xfff5f7f4, LIME = 0xffffb500, RED = 0xffff6059;
   private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
   private final int kind;
-  boolean movie, recording, gr;
+  boolean movie, recording, gr, dark;
+  int focusColor = LIME;
   float fx = -1, fy;
 
   Glyph(Context c, int shape, String description) {
@@ -37,8 +44,9 @@ final class Glyph extends View {
   @Override
   protected void onDraw(Canvas c) {
     float w = getWidth(), h = getHeight(), d = getResources().getDisplayMetrics().density;
+    p.setShader(null);
     p.setStyle(Paint.Style.STROKE);
-    p.setColor(isSelected() ? LIME : INK);
+    p.setColor(dark || kind == MENU && isSelected() ? Color.BLACK : isSelected() ? LIME : INK);
     if (kind == GUIDES) {
       if (isSelected()) {
         p.setColor(0x77ffffff);
@@ -49,7 +57,7 @@ final class Glyph extends View {
         }
       }
       if (fx >= 0) {
-        p.setColor(LIME);
+        p.setColor(focusColor);
         p.setStrokeWidth(1.7f * d);
         c.drawCircle(fx, fy, 28 * d, p);
         c.drawCircle(fx, fy, 1.8f * d, p);
@@ -91,6 +99,36 @@ final class Glyph extends View {
       p.setStyle(Paint.Style.FILL);
       for (int i = -1; i <= 1; i++)
         for (int j = -1; j <= 1; j += 2) c.drawCircle(i * 6, j * 3, 1.8f, p);
+    } else if (kind == FORMAT) {
+      c.drawRect(-9, -9, 9, 9, p);
+    } else if (kind == HDR) {
+      p.setStyle(Paint.Style.FILL);
+      p.setTextSize(10);
+      p.setTextAlign(Paint.Align.CENTER);
+      c.drawText("HDR", 0, 4, p);
+    } else if (kind == CLOCK) {
+      c.drawCircle(0, 1, 9, p);
+      c.drawLine(-2, -11, 2, -11, p);
+      c.drawLine(0, 1, 0, -5, p);
+    } else if (kind == STACK) {
+      c.drawRect(-4, -10, 10, 4, p);
+      for (int k = 7; k <= 10; k += 3) {
+        c.drawLine(-k, -14 + k, -k, k, p);
+        c.drawLine(-k, k, 14 - k, k, p);
+      }
+    } else if (kind == STAMP) {
+      p.setStyle(Paint.Style.FILL);
+      c.drawCircle(0, -5, 5, p);
+      c.drawRect(-3, -3, 3, 5, p);
+      c.drawRoundRect(-9, 3, 9, 7, 2, 2, p);
+      c.drawRect(-8, 9, 8, 10, p);
+    } else if (kind == GEAR) {
+      c.drawCircle(0, 0, 4, p);
+      c.drawCircle(0, 0, 8.5f, p);
+      for (int k = 0; k < 8; k++) {
+        c.drawLine(0, -9, 0, -11, p);
+        c.rotate(45);
+      }
     } else if (kind == BACK) {
       c.drawLine(-9, 0, 9, 0, p);
       c.drawLine(-9, 0, -2, -7, p);
@@ -150,12 +188,24 @@ final class Glyph extends View {
         c.drawCircle(x, i * 7, 2.5f, p);
       }
     } else if (kind == GRID) {
+      if (isSelected())
+        p.setShader(
+            new LinearGradient(
+                -9,
+                -9,
+                9,
+                9,
+                new int[] {0xff57c0ff, 0xffff85ad, 0xffffc130},
+                null,
+                Shader.TileMode.CLAMP));
       p.setStrokeWidth(1.2f);
       c.drawRoundRect(-9, -9, 9, 9, 2, 2, p);
       for (int i = -3; i <= 3; i += 6) {
         c.drawLine(-9, i, 9, i, p);
         c.drawLine(i, -9, i, 9, p);
       }
+      p.setStyle(Paint.Style.FILL);
+      c.drawCircle(4.8f, 4.8f, 2.2f, p);
     } else if (kind == MARK) {
       p.setColor(LIME);
       p.setStrokeWidth(2.6f);

@@ -108,6 +108,13 @@ function engineNode(id, r, g, b) {
       warm = mid * range * (y - 0.39) * 0.13;
       break;
   }
+  if ((light - y) * (y - 0.5) > 0) {
+    const t = clamp((32 * Math.min(y, 1 - y) - 1) / 3);
+    const blend = t * t * (3 - 2 * t);
+    light = y + (light - y) * blend;
+    sat = 1 + (sat - 1) * blend;
+    warm *= blend;
+  }
   light = clamp(light);
   const red = (r - y) * sat + warm,
     green = (g - y) * sat,

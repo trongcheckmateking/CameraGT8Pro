@@ -194,14 +194,14 @@
   align-self: center;
   margin-top: -5px;
 }
-#screen[data-mode="photo"] #tools #toggleGrid {
+#screen[data-mode="photo"] #tools #compose {
   margin-left: auto;
   margin-right: 10px;
   border-radius: 50%;
   color: #eee;
 }
-#screen[data-mode="photo"] #tools #toggleGrid[aria-pressed="false"] {
-  opacity: 0.62;
+#screen[data-mode="photo"] #tools #compose[aria-pressed="false"] {
+  opacity: 1;
 }
 #screen[data-mode="photo"] #tools #menu {
   border-radius: 50%;

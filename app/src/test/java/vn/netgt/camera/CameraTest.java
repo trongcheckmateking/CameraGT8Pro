@@ -36,7 +36,10 @@ public class CameraTest {
   }
 
   void render(String tag) throws Exception {
-    View v = a.getWindow().getDecorView();
+    snapshot(a.getWindow().getDecorView(), tag);
+  }
+
+  void snapshot(View v, String tag) throws Exception {
     v.measure(
         View.MeasureSpec.makeMeasureSpec(780, View.MeasureSpec.EXACTLY),
         View.MeasureSpec.makeMeasureSpec(1680, View.MeasureSpec.EXACTLY));
@@ -140,6 +143,8 @@ public class CameraTest {
     a.tabs[1].performClick();
     assertTrue(a.process());
     a.tune.performClick();
+    assertTrue(a.layout.sheets.sheet.isShowing());
+    a.layout.sheets.advanced();
     assertTrue(ShadowAlertDialog.getLatestAlertDialog().isShowing());
     ShadowAlertDialog.getLatestAlertDialog().dismiss();
   }
@@ -299,7 +304,7 @@ public class CameraTest {
     assertTrue(
         new android.media.ExifInterface(new ByteArrayInputStream(engineBytes))
             .getAttribute("Software")
-            .contains("0.8.0 H"));
+            .contains("0.9.0 H"));
     MediaFiles report = MediaFiles.save(a, "json", out -> out.write("{}".getBytes()));
     assertEquals("{}", results.get(report.uri).toString());
     int n = results.size();
@@ -344,6 +349,10 @@ public class CameraTest {
     @Implementation
     public java.util.List<CaptureRequest.Key<?>> getAvailableCaptureRequestKeys() {
       return java.util.Arrays.asList(
+          CaptureRequest.CONTROL_AF_MODE,
+          CaptureRequest.CONTROL_AF_TRIGGER,
+          CaptureRequest.CONTROL_AF_REGIONS,
+          CaptureRequest.CONTROL_AE_REGIONS,
           CaptureRequest.CONTROL_ZOOM_RATIO,
           CaptureRequest.CONTROL_AE_EXPOSURE_COMPENSATION,
           CaptureRequest.NOISE_REDUCTION_MODE);
@@ -1186,5 +1195,177 @@ public class CameraTest {
     assertFalse(a.ready);
     assertTrue(a.message.getText().toString().contains("Chạm thử lại"));
     assertEquals(MainActivity.PHOTO, a.mode);
+  }
+
+  @Test
+  public void guideIsNotTheGrid() throws Exception {
+    profile();
+    render("ready9");
+    assertTrue(a.guide.isSelected());
+    a.grid.performClick();
+    assertNotNull(a.layout.framing.scan);
+    assertTrue(a.prefs.getBoolean("grid", true));
+    assertFalse(a.guide.isSelected());
+    a.grid.performClick();
+    assertNull(a.layout.framing.scan);
+    assertTrue(a.guide.isSelected());
+    a.grid.performClick();
+    a.setZoom(3f);
+    assertNull(a.layout.framing.scan);
+    a.grid.performClick();
+    a.layout.palette.performClick();
+    assertNull(a.layout.framing.scan);
+    assertTrue(a.layout.quick.open);
+  }
+
+  @Test
+  public void settingsAndGrid() throws Exception {
+    profile();
+    CameraSheets menus = a.layout.sheets;
+    menus.quick();
+    snapshot(menus.sheet.getWindow().getDecorView(), "quick9");
+    menus.close();
+    menus.settings(0);
+    snapshot(menus.sheet.getWindow().getDecorView(), "general9");
+    assertTrue(menus.tabs[0].isSelected());
+    LinearLayout general = (LinearLayout) menus.list.getChildAt(1);
+    general.getChildAt(2).performClick();
+    assertEquals(3, menus.page);
+    LinearLayout composition = (LinearLayout) menus.list.getChildAt(1);
+    composition.getChildAt(0).performClick();
+    assertFalse(a.prefs.getBoolean("grid", true));
+    assertFalse(a.guide.isSelected());
+    menus.tabs[1].performClick();
+    assertEquals(1, menus.page);
+    snapshot(menus.sheet.getWindow().getDecorView(), "photo9");
+    menus.tabs[2].performClick();
+    assertEquals(2, menus.page);
+    snapshot(menus.sheet.getWindow().getDecorView(), "video9");
+    menus.close();
+    a.grid.performClick();
+    a.grid.performClick();
+    assertFalse(a.guide.isSelected());
+    menus.more();
+    assertTrue(menus.sheet.isShowing());
+    menus.close();
+  }
+
+  @Test
+  public void focusDistanceAndWindows() {
+    Rect sensor = new Rect(8, 12, 4008, 3012);
+    for (int x : new int[] {8, 2000, 4008})
+      for (int y : new int[] {12, 1500, 3012}) {
+        Rect close = FocusPolicy.box(sensor, x, y, false, true, false);
+        Rect tele = FocusPolicy.box(sensor, x, y, true, false, false);
+        Rect bright = FocusPolicy.box(sensor, x, y, false, false, false);
+        Rect night = FocusPolicy.box(sensor, x, y, true, true, true);
+        assertTrue(
+            sensor.contains(night)
+                && sensor.contains(close)
+                && sensor.contains(tele)
+                && sensor.contains(bright));
+        assertTrue(
+            close.width() < bright.width()
+                && tele.width() < bright.width()
+                && night.width() > bright.width());
+      }
+    assertFalse(FocusPolicy.close(5f, null));
+    assertFalse(FocusPolicy.close(0f, 0f));
+    assertFalse(FocusPolicy.close(Float.NaN, 2f));
+    assertTrue(FocusPolicy.close(8.5f, 10f));
+    assertEquals(360, FocusPolicy.waitMs(1, false, false));
+    assertEquals(720, FocusPolicy.waitMs(3, true, true));
+  }
+
+  @Test
+  public void optionalSquarePhoto() throws Exception {
+    profile();
+    render("native9");
+    assertFalse(a.square());
+    a.layout.sheets.shortcut(0);
+    render("square9");
+    assertEquals(a.frame.getHeight(), a.frame.getWidth());
+    Shot.Request pending = new Shot.Request(a);
+    a.layout.sheets.shortcut(0);
+    assertFalse(a.square());
+    pending.result.complete(null);
+    Shot snapshot = pending.resolve();
+    assertTrue(snapshot.square);
+    Bitmap input = Bitmap.createBitmap(480, 360, Bitmap.Config.ARGB_8888);
+    input.eraseColor(Color.BLACK);
+    input.setPixel(60, 0, Color.RED);
+    Bitmap out = FilmPrint.compose(input, 1, snapshot, null, "RMX5200");
+    assertEquals(360, out.getWidth());
+    assertEquals(360, out.getHeight());
+    assertEquals(Color.RED, out.getPixel(0, 0));
+    out.recycle();
+    input.recycle();
+    a.squarePhoto = true;
+    a.highRes = true;
+    assertFalse(a.square());
+  }
+
+  @Test
+  public void timerCannotShootAfterClose() throws Exception {
+    setupCamera();
+    a.timerSeconds = 3;
+    a.shoot();
+    assertTrue(a.busy);
+    assertFalse(a.waiting);
+    a.closeDevice();
+    ShadowLooper.idleMainLooper(4, java.util.concurrent.TimeUnit.SECONDS);
+    assertFalse(a.waiting);
+    assertNull(a.request);
+  }
+
+  @Test
+  public void triggerFocusAndRetap() throws Exception {
+    setupCamera();
+    ShadowCameraCharacteristics c = org.robolectric.shadow.api.Shadow.extract(a.cc);
+    c.set(
+        CONTROL_AF_AVAILABLE_MODES,
+        new int[] {
+          CaptureRequest.CONTROL_AF_MODE_AUTO, CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_PICTURE
+        });
+    c.set(CONTROL_MAX_REGIONS_AF, 1);
+    c.set(CONTROL_MAX_REGIONS_AE, 1);
+    c.set(SENSOR_INFO_ACTIVE_ARRAY_SIZE, new Rect(0, 0, 4000, 3000));
+    c.set(LENS_INFO_MINIMUM_FOCUS_DISTANCE, 8f);
+    a.squarePhoto = true;
+    render("focus9");
+    a.fit();
+    render("focusSquare9");
+    assertTrue(a.texture.getWidth() > 0);
+    a.focus(0, 0);
+    assertNotNull(a.point);
+    assertTrue(a.point[0].getRect().left > 120);
+    assertTrue(a.tapAf);
+    assertTrue(a.focusDeadline > 0);
+    int token = a.focusSerial;
+    a.focus(a.texture.getWidth() / 2f, a.texture.getHeight() / 2f);
+    assertTrue(a.focusSerial > token);
+    assertEquals(2000, a.point[0].getRect().centerX(), 1);
+    assertEquals(1500, a.point[0].getRect().centerY(), 1);
+    a.setZoom(3);
+    assertNull(a.point);
+    assertEquals(0, a.focusDeadline);
+    a.closeDevice();
+  }
+
+  @Test
+  public void fixedLensOnlyMetersExposure() throws Exception {
+    setupCamera();
+    ShadowCameraCharacteristics c = org.robolectric.shadow.api.Shadow.extract(a.cc);
+    c.set(CONTROL_AF_AVAILABLE_MODES, new int[] {CaptureRequest.CONTROL_AF_MODE_OFF});
+    c.set(CONTROL_MAX_REGIONS_AE, 1);
+    c.set(SENSOR_INFO_ACTIVE_ARRAY_SIZE, new Rect(0, 0, 4000, 3000));
+    c.set(LENS_INFO_MINIMUM_FOCUS_DISTANCE, 0f);
+    render("fixed9");
+    a.focus(80, 50);
+    assertNotNull(a.point);
+    assertFalse(a.tapAf);
+    assertFalse(a.allowFocusRegion);
+    assertEquals(0, a.focusDeadline);
+    a.closeDevice();
   }
 }

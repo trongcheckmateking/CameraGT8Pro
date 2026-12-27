@@ -117,6 +117,15 @@ public final class MainActivity extends Activity implements TextureView.SurfaceT
   Range<Float> zoomRange = new Range<>(1f, 1f);
   MeteringRectangle[] point;
   int focusSerial;
+  long triggerFrame = Long.MAX_VALUE;
+  boolean tapAf;
+  int timerSeconds;
+  boolean awbLock, lockZoom;
+  boolean automaticEdit = true;
+  int bitrate;
+  boolean tipEnabled = true;
+  boolean squarePhoto, flexible, allowFocusRegion;
+  boolean autoNight = true;
   long focusDeadline;
   String status = "Đang mở camera…";
   SharedPreferences prefs;
@@ -379,6 +388,8 @@ public final class MainActivity extends Activity implements TextureView.SurfaceT
     layout.quick.close();
     stopVendor();
     mode = PHOTO;
+    squarePhoto = false;
+    prefs.edit().putBoolean("square", false).apply();
     highRes = false;
     torch = false;
     chosen = null;
@@ -442,6 +453,14 @@ public final class MainActivity extends Activity implements TextureView.SurfaceT
     super.onCreate(state);
     cm = getSystemService(CameraManager.class);
     prefs = getSharedPreferences("net", MODE_PRIVATE);
+    lockZoom = prefs.getBoolean("lockZoom", false);
+    awbLock = prefs.getBoolean("wbLock", false);
+    flexible = prefs.getBoolean("adaptiveFps", false);
+    squarePhoto = prefs.getBoolean("square", false);
+    automaticEdit = prefs.getBoolean("smartEdit", true);
+    tipEnabled = prefs.getBoolean("suggest", true);
+    autoNight = prefs.getBoolean("autoNight", true);
+    bitrate = prefs.getInt("bitrate", 0);
     protect = prefs.getBoolean("protect", false);
     clarity = prefs.getBoolean("tone", true);
     reduceEdges = prefs.getBoolean("edges", true);
@@ -491,6 +510,7 @@ public final class MainActivity extends Activity implements TextureView.SurfaceT
   protected void onPause() {
     resumed = false;
     layout.quick.close();
+    layout.sheets.close();
     orientation.disable();
     closeDevice();
     super.onPause();
@@ -532,6 +552,7 @@ public final class MainActivity extends Activity implements TextureView.SurfaceT
 
   @Override
   public void onSurfaceTextureUpdated(SurfaceTexture t) {
+    layout.framing.update(SystemClock.elapsedRealtime());
     // Reverse landscape can change without a configuration or size change.
     if (mode == XPAN && layout.lastDegrees != layout.degrees()) layout.fitPan();
     if (vendor != null
@@ -731,6 +752,7 @@ public final class MainActivity extends Activity implements TextureView.SurfaceT
   }
 
   void releaseSession() {
+    layout.framing.stop();
     releaseGuard();
     ++sequence;
     captureIndex++;
@@ -767,6 +789,7 @@ public final class MainActivity extends Activity implements TextureView.SurfaceT
 
   void selectMode(int pos) {
     if (blocked() || pos == mode) return;
+    layout.framing.stop();
     layout.quick.close();
     stopVendor();
     int before = mode;
@@ -984,6 +1007,8 @@ public final class MainActivity extends Activity implements TextureView.SurfaceT
   void setZoom(float z) {
     if (vendor != null || busy || !ready) return;
     if (!Float.isFinite(z)) return;
+    if (recording && lockZoom) return;
+    layout.framing.stop();
     float previousZoom = zoom;
     autoIso = 100;
     autoTime = 10000000L;
@@ -1517,7 +1542,24 @@ public final class MainActivity extends Activity implements TextureView.SurfaceT
     return best;
   }
 
+  Range<Integer> flexibleRate() {
+    if (cc == null || !can(CONTROL_AE_TARGET_FPS_RANGE)) return null;
+    Range<Integer>[] list = cc.get(CONTROL_AE_AVAILABLE_TARGET_FPS_RANGES);
+    Range<Integer> pick = null;
+    if (list != null)
+      for (Range<Integer> r : list)
+        if (r.getUpper() == 30
+            && r.getLower() >= 15
+            && r.getLower() < 30
+            && (pick == null || r.getLower() < pick.getLower())) pick = r;
+    return pick;
+  }
+
   Range<Integer> rate(int n) {
+    if (n == 30 && flexible) {
+      Range<Integer> r = flexibleRate();
+      if (r != null) return r;
+    }
     Range<Integer>[] list = cc.get(CONTROL_AE_AVAILABLE_TARGET_FPS_RANGES);
     Range<Integer> best = null;
     if (list != null)
@@ -1535,6 +1577,10 @@ public final class MainActivity extends Activity implements TextureView.SurfaceT
     }
   }
 
+  boolean square() {
+    return squarePhoto && mode == PHOTO && canColor();
+  }
+
   void fit() {
     if (preview == null || stage.getWidth() == 0 || stage.getHeight() == 0 || cc == null) return;
     if (mode == XPAN) {
@@ -1544,8 +1590,15 @@ public final class MainActivity extends Activity implements TextureView.SurfaceT
     texture.setTransform(null);
     boolean swap = sensorDegrees() % 180 == 90;
     double ratio = swap ? 1.0 / aspect(preview) : aspect(preview);
+    if (square()) ratio = 1;
     int w = Math.min(stage.getWidth(), (int) Math.round(stage.getHeight() * ratio));
     int h = Math.min(stage.getHeight(), (int) Math.round(w / ratio));
+    if (square() && w > 0 && h > 0) {
+      float scale = (float) (swap ? 1.0 / aspect(preview) : aspect(preview));
+      Matrix transform = new Matrix();
+      transform.setScale(Math.max(1, scale), Math.max(1, 1 / scale), w * .5f, h * .5f);
+      texture.setTransform(transform);
+    }
     FrameLayout.LayoutParams p = (FrameLayout.LayoutParams) frame.getLayoutParams();
     if (p.width != w || p.height != h) {
       p.width = w;
@@ -1731,11 +1784,19 @@ public final class MainActivity extends Activity implements TextureView.SurfaceT
     boolean video = mode == VIDEO;
     int[] af = cc.get(CONTROL_AF_AVAILABLE_MODES);
     int focus = video ? CONTROL_AF_MODE_CONTINUOUS_VIDEO : CONTROL_AF_MODE_CONTINUOUS_PICTURE;
-    if (point != null && Probe.has(af, CONTROL_AF_MODE_AUTO)) focus = CONTROL_AF_MODE_AUTO;
-    if (Probe.has(af, focus)) b.set(CONTROL_AF_MODE, focus);
+    if (point != null && tapAf) focus = CONTROL_AF_MODE_AUTO;
+    if (Probe.has(af, focus) && can(CONTROL_AF_MODE)) b.set(CONTROL_AF_MODE, focus);
+    if (video
+        && awbLock
+        && recorder != null
+        && can(CaptureRequest.CONTROL_AWB_LOCK)
+        && Boolean.TRUE.equals(cc.get(CameraCharacteristics.CONTROL_AWB_LOCK_AVAILABLE)))
+      b.set(CaptureRequest.CONTROL_AWB_LOCK, true);
     if (point != null) {
-      if (region(CONTROL_MAX_REGIONS_AF)) b.set(CONTROL_AF_REGIONS, point);
-      if (region(CONTROL_MAX_REGIONS_AE) && !manual()) b.set(CONTROL_AE_REGIONS, point);
+      if (allowFocusRegion && region(CONTROL_MAX_REGIONS_AF) && can(CONTROL_AF_REGIONS))
+        b.set(CONTROL_AF_REGIONS, point);
+      if (region(CONTROL_MAX_REGIONS_AE) && can(CONTROL_AE_REGIONS) && !manual())
+        b.set(CONTROL_AE_REGIONS, point);
     }
     if (can(CONTROL_ZOOM_RATIO)) b.set(CONTROL_ZOOM_RATIO, zoom);
     if (manual()) {
@@ -1776,7 +1837,7 @@ public final class MainActivity extends Activity implements TextureView.SurfaceT
                 CONTROL_VIDEO_STABILIZATION_MODE_ON);
     if (video) {
       Range<Integer> r = rate(fps60 ? 60 : 30);
-      if (r != null) b.set(CONTROL_AE_TARGET_FPS_RANGE, r);
+      if (r != null && can(CONTROL_AE_TARGET_FPS_RANGE)) b.set(CONTROL_AE_TARGET_FPS_RANGE, r);
       if (can(CONTROL_VIDEO_STABILIZATION_MODE))
         b.set(
             CONTROL_VIDEO_STABILIZATION_MODE,
@@ -1801,7 +1862,16 @@ public final class MainActivity extends Activity implements TextureView.SurfaceT
       if (photo && canColor() && adapt != Optics.Light.OFF) {
         int sensitivity = manual() ? iso : autoIso;
         long ns = manual() ? timeNs : autoTime;
-        lowLight = Optics.darkness(adapt, mode == NIGHT, sensitivity, ns, 110) >= .78f;
+        lowLight =
+            Optics.darkness(
+                    adapt == Optics.Light.AUTO && !autoNight && mode != NIGHT
+                        ? Optics.Light.DAY
+                        : adapt,
+                    mode == NIGHT,
+                    sensitivity,
+                    ns,
+                    110)
+                >= .78f;
       }
       if (photo && lowLight && Probe.has(supported, NOISE_REDUCTION_MODE_HIGH_QUALITY))
         b.set(NOISE_REDUCTION_MODE, NOISE_REDUCTION_MODE_HIGH_QUALITY);
@@ -1822,6 +1892,7 @@ public final class MainActivity extends Activity implements TextureView.SurfaceT
     b.addTarget(screen);
     if (recorder != null) b.addTarget(recordSurface);
     controls(b, false);
+    if (point != null) b.setTag(focusSerial);
     return b;
   }
 
@@ -1843,15 +1914,26 @@ public final class MainActivity extends Activity implements TextureView.SurfaceT
             CameraCaptureSession s, CaptureRequest r, TotalCaptureResult result) {
           long now = SystemClock.elapsedRealtime();
           if (s != session) return;
-          if (focusDeadline != 0) {
+          Float actualZoom = result.get(CaptureResult.CONTROL_ZOOM_RATIO);
+          if (actualZoom != null && Math.abs(actualZoom - zoom) > .04f) return;
+          if (focusDeadline != 0
+              && Integer.valueOf(focusSerial).equals(r.getTag())
+              && result.getFrameNumber() >= triggerFrame) {
             Integer state = result.get(CaptureResult.CONTROL_AF_STATE);
             if (state != null
                 && (state == CaptureResult.CONTROL_AF_STATE_FOCUSED_LOCKED
-                    || state == CaptureResult.CONTROL_AF_STATE_NOT_FOCUSED_LOCKED))
+                    || state == CaptureResult.CONTROL_AF_STATE_NOT_FOCUSED_LOCKED)) {
               focusDeadline = 0;
+              boolean sharp = state == CaptureResult.CONTROL_AF_STATE_FOCUSED_LOCKED;
+              guide.focusColor = sharp ? 0xff71e2a4 : Glyph.RED;
+              guide.invalidate();
+              if (!sharp && tipEnabled && !busy)
+                say(
+                    nearLimit(result)
+                        ? "Lùi máy ra xa một chút rồi chạm lấy nét"
+                        : "Chưa lấy được nét · Chạm vào vùng có chi tiết");
+            }
           }
-          Float actualZoom = result.get(CaptureResult.CONTROL_ZOOM_RATIO);
-          if (actualZoom != null && Math.abs(actualZoom - zoom) > .04f) return;
           lastStats = result;
           if (now - lastHud < 260) return;
           lastHud = now;
@@ -1865,6 +1947,10 @@ public final class MainActivity extends Activity implements TextureView.SurfaceT
               caption
                   + " | lens="
                   + (lens == null ? id : lens)
+                  + " | AF="
+                  + result.get(CaptureResult.CONTROL_AF_STATE)
+                  + " | focusDiopters="
+                  + result.get(CaptureResult.LENS_FOCUS_DISTANCE)
                   + " | mm="
                   + result.get(CaptureResult.LENS_FOCAL_LENGTH)
                   + " | EVsteps="
@@ -1881,16 +1967,52 @@ public final class MainActivity extends Activity implements TextureView.SurfaceT
         }
       };
 
+  boolean nearLimit(CaptureResult r) {
+    if (r == null || cc == null) return false;
+    try {
+      String active = r.get(CaptureResult.LOGICAL_MULTI_CAMERA_ACTIVE_PHYSICAL_ID);
+      CameraCharacteristics info = active == null ? cc : modules.get(active);
+      if (info == null) return false;
+      return FocusPolicy.close(
+          r.get(CaptureResult.LENS_FOCUS_DISTANCE),
+          info.get(CameraCharacteristics.LENS_INFO_MINIMUM_FOCUS_DISTANCE));
+    } catch (RuntimeException ignored) {
+      return false;
+    }
+  }
+
   void focus(float x, float y) {
     if (vendor != null
         || !ready
         || busy
-        || !region(CONTROL_MAX_REGIONS_AF) && !region(CONTROL_MAX_REGIONS_AE)) return;
+        || cc == null
+        || session == null
+        || preview == null
+        || texture.getWidth() < 1
+        || texture.getHeight() < 1
+        || !Float.isFinite(x)
+        || !Float.isFinite(y)) return;
+    boolean afRegion = region(CONTROL_MAX_REGIONS_AF) && can(CONTROL_AF_REGIONS);
+    boolean aeRegion = region(CONTROL_MAX_REGIONS_AE) && can(CONTROL_AE_REGIONS) && !manual();
+    CameraCharacteristics current = cc;
+    if (lastStats != null) {
+      String active = lastStats.get(CaptureResult.LOGICAL_MULTI_CAMERA_ACTIVE_PHYSICAL_ID);
+      if (active != null && modules.get(active) != null) current = modules.get(active);
+    }
+    Float min = current.get(CameraCharacteristics.LENS_INFO_MINIMUM_FOCUS_DISTANCE);
+    boolean movable =
+        (min == null || min > 0)
+            && Probe.has(cc.get(CONTROL_AF_AVAILABLE_MODES), CONTROL_AF_MODE_AUTO);
+    boolean trigger = movable && can(CONTROL_AF_MODE) && can(CONTROL_AF_TRIGGER);
+    if (!(afRegion && movable) && !aeRegion && !trigger) {
+      if (tipEnabled) say("Ống kính không hỗ trợ chạm lấy nét");
+      return;
+    }
     Rect a = cc.get(SENSOR_INFO_ACTIVE_ARRAY_SIZE);
-    if (a == null) return;
+    if (a == null || a.isEmpty()) return;
     // CONTROL_ZOOM_RATIO uses the field of view after zoom, in active-array coordinates.
     float u = x / texture.getWidth(), v = y / texture.getHeight();
-    if (mode == XPAN) {
+    if (mode == XPAN || square()) {
       Matrix inverse = new Matrix();
       if (!texture.getTransform(new Matrix()).invert(inverse)) return;
       float[] xy = {x, y};
@@ -1918,32 +2040,59 @@ public final class MainActivity extends Activity implements TextureView.SurfaceT
         h = Math.min(a.height(), (float) (a.width() / aspect(preview)));
     int cx = Math.round(a.exactCenterX() + (px - .5f) * w),
         cy = Math.round(a.exactCenterY() + (py - .5f) * h);
-    int radius = Math.min(a.width(), a.height()) / 16;
-    Rect box =
-        new Rect(
-            Math.max(a.left, cx - radius),
-            Math.max(a.top, cy - radius),
-            Math.min(a.right, cx + radius),
-            Math.min(a.bottom, cy + radius));
+    boolean near = nearLimit(lastStats);
+    boolean dim = FocusPolicy.dim(autoIso, autoTime) || mode == NIGHT;
+    Rect box = FocusPolicy.box(a, cx, cy, zoom >= 2.9f, near, dim);
     point = new MeteringRectangle[] {new MeteringRectangle(box, 900)};
     guide.fx = x;
     guide.fy = y;
+    guide.focusColor = Glyph.LIME;
     guide.invalidate();
     int token = ++focusSerial;
+    focusDeadline = 0;
+    triggerFrame = Long.MAX_VALUE;
+    tapAf = trigger;
+    allowFocusRegion = movable;
     try {
-      repeat();
-      if (Probe.has(cc.get(CONTROL_AF_AVAILABLE_MODES), CONTROL_AF_MODE_AUTO)) {
+      if (!repeat()) throw new IllegalStateException("AF request");
+      if (tapAf) {
         CaptureRequest.Builder b = previewRequest();
-        focusDeadline = SystemClock.elapsedRealtime() + 380;
-        b.set(CONTROL_AF_TRIGGER, CONTROL_AF_TRIGGER_START);
+        b.set(CONTROL_AF_TRIGGER, CONTROL_AF_TRIGGER_CANCEL);
         session.capture(b.build(), null, ui);
-      }
+        b.set(CONTROL_AF_TRIGGER, CONTROL_AF_TRIGGER_START);
+        focusDeadline = SystemClock.elapsedRealtime() + FocusPolicy.waitMs(zoom, near, dim);
+        session.capture(
+            b.build(),
+            new CameraCaptureSession.CaptureCallback() {
+              @Override
+              public void onCaptureStarted(
+                  CameraCaptureSession s, CaptureRequest r, long timestamp, long number) {
+                if (s == session && token == focusSerial) triggerFrame = number;
+              }
+
+              @Override
+              public void onCaptureFailed(
+                  CameraCaptureSession s, CaptureRequest r, CaptureFailure failure) {
+                if (s == session && token == focusSerial) focusDeadline = 0;
+              }
+            },
+            ui);
+      } else if (tipEnabled && !movable)
+        say(aeRegion ? "Đã đo sáng tại điểm chạm" : "Ống kính lấy nét cố định");
     } catch (Exception e) {
+      focusDeadline = 0;
+      point = null;
+      tapAf = false;
+      guide.fx = -1;
+      guide.invalidate();
+      repeat();
       failure("Chưa lấy được nét", e);
     }
     ui.postDelayed(
         () -> {
           if (token == focusSerial) {
+            focusDeadline = 0;
+            tapAf = false;
             point = null;
             guide.fx = -1;
             guide.invalidate();
@@ -1956,7 +2105,10 @@ public final class MainActivity extends Activity implements TextureView.SurfaceT
   @Override
   public boolean onKeyDown(int key, KeyEvent e) {
     if (key == KeyEvent.KEYCODE_VOLUME_UP || key == KeyEvent.KEYCODE_VOLUME_DOWN) {
-      if (e.getRepeatCount() == 0) shoot();
+      int action = prefs.getInt("volume", 0);
+      if (action == 2) return super.onKeyDown(key, e);
+      if (action == 1) setZoom(zoom * (key == KeyEvent.KEYCODE_VOLUME_UP ? 1.1f : 1 / 1.1f));
+      else if (e.getRepeatCount() == 0) shoot();
       return true;
     }
     return super.onKeyDown(key, e);
@@ -1975,19 +2127,17 @@ public final class MainActivity extends Activity implements TextureView.SurfaceT
     busy = true;
     refresh();
     int ticket = ++captureIndex;
-    if (mode == NIGHT && nightTimer) {
-      banner("2");
-      ui.postDelayed(
-          () -> {
-            if (ticket == captureIndex) banner("1");
-          },
-          1000);
-      ui.postDelayed(
-          () -> {
-            if (ticket == captureIndex) still(ticket);
-          },
-          2000);
-    } else afterFocus(ticket);
+    countdown(ticket, timerSeconds > 0 ? timerSeconds : mode == NIGHT && nightTimer ? 2 : 0);
+  }
+
+  void countdown(int ticket, int left) {
+    if (ticket != captureIndex || !busy || !ready) return;
+    if (left == 0) {
+      afterFocus(ticket);
+      return;
+    }
+    banner(String.valueOf(left));
+    ui.postDelayed(() -> countdown(ticket, left - 1), 1000);
   }
 
   void afterFocus(int ticket) {
@@ -2256,7 +2406,8 @@ public final class MainActivity extends Activity implements TextureView.SurfaceT
       recorder.setVideoSource(MediaRecorder.VideoSource.SURFACE);
       recorder.setOutputFormat(MediaRecorder.OutputFormat.MPEG_4);
       recorder.setOutputFile(fd.getFileDescriptor());
-      recorder.setVideoEncodingBitRate((uhd ? 48000000 : 14000000) * (fps60 ? 3 : 2) / 2);
+      int base = (uhd ? 48000000 : 14000000) * (fps60 ? 3 : 2) / 2;
+      recorder.setVideoEncodingBitRate(bitrate == 1 ? base * 3 / 4 : base);
       recorder.setVideoFrameRate(fps60 ? 60 : 30);
       recorder.setVideoSize(output.getWidth(), output.getHeight());
       recorder.setVideoEncoder(MediaRecorder.VideoEncoder.H264);

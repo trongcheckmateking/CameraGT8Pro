@@ -1,8 +1,17 @@
 # CameraGT8Pro
 
-**Nét GT Lab 0.8.0** là ứng dụng Camera2 thử nghiệm cho realme GT 8 Pro nội địa (RMX5200). Bản Android và bản mô phỏng web dùng chung 25 công thức màu sRGB. Mọi xử lý ảnh diễn ra trên thiết bị. Không cần root hay thay ROM.
+**Nét GT Lab 0.9.0** là ứng dụng Camera2 thử nghiệm cho realme GT 8 Pro nội địa (RMX5200). Bản Android và bản mô phỏng web dùng chung 25 công thức màu sRGB. Mọi xử lý ảnh diễn ra trên thiết bị. Không cần root hay thay ROM.
 
-![Mô phỏng bảng màu Ngọc trai trên màn hình Ảnh](docs/photo.png)
+## Gợi ý góc chụp và lấy nét
+
+![Gợi ý góc chụp, menu sáu chấm và cài đặt ảnh trên bản mô phỏng](docs/angles.png)
+
+- Chạm **ô vuông bên trái nút sáu chấm**. Giữ yên máy đến khi quét xong. Nếu tìm được vùng nổi bật, chấm vàng đánh dấu tâm vùng đó và vòng trắng chỉ vị trí gợi ý. Trên Android, dịch máy theo mũi tên rồi chạm dòng gợi ý để đo lại. App giữ nguyên mức zoom.
+- Vào **Sáu chấm → Cài đặt → Chung → Trợ giúp về bố cục** để đổi lưới 3 × 3. Chạm ô vuông dưới khung ngắm bên phải để mở bảng màu.
+- Chạm vật gần hoặc xa để đặt điểm đo. Khi Camera2 hỗ trợ, vòng chuyển xanh khi đã khóa nét và đỏ khi không khóa được. App có thể gợi ý lùi máy nếu ống kính đã ở gần giới hạn lấy nét.
+- Vào **Cài đặt → Ảnh** để bật **Chỉnh ảnh tự động** cùng **Giảm màn trắng**. Bật **Lưu thêm JPEG gốc** ở thẻ **Chung** để so sánh. Mô hình nhỏ chạy tại máy chỉ ước lượng mức chỉnh màn trắng trên JPEG hỗ trợ, khi hồ sơ ống kính hoạt động.
+
+Xem [nguồn chính thức của realme và OPPO, các giới hạn của bản 0.9.0 và cách thử trên máy](docs/coloros.md).
 
 ## Chọn hãng và chỉnh màu ở màn hình Ảnh
 
@@ -24,7 +33,7 @@
 
 Ứng dụng nhớ tông vừa chọn cùng hai trục màu, cường độ và ánh sáng riêng cho từng hãng. Nếu chưa có tông đã lưu, chọn hãng sẽ kích hoạt thẻ đầu tiên. App Android lưu trên máy, bản web ghi nhớ trong phiên đang mở. Chế độ RICOH GR mặc định dùng R01, XPan dùng H01. Quay về Ảnh sẽ khôi phục lựa chọn trước đó.
 
-Nét GT là dự án độc lập. Bố cục mới dựa trên bốn ảnh chụp giao diện do người dùng cung cấp. Tông **C05 Ngọc trai** dùng lại công thức C05 trước đây với tên và màu minh họa mới. Các hiệu ứng ánh sáng điều chỉnh độ sáng và độ bão hòa. Đây là công thức riêng của Nét GT. Chưa có LUT hoặc thuật toán LUMO gốc để đối chiếu. Tham khảo thêm [OPPO Reno17](https://www.oppo.com/cn/smartphones/series-reno/reno17/#one-live-section-a) và [Hassle-Kam-AI](https://github.com/swatker/Hassle-Kam-AI#readme).
+Nét GT là dự án độc lập. Bảng màu dựa trên bốn ảnh chụp giao diện do người dùng cung cấp. Tông **C05 Ngọc trai** dùng lại công thức C05 trước đây với tên và màu minh họa mới. Các hiệu ứng ánh sáng điều chỉnh độ sáng và độ bão hòa. Đây là công thức riêng của Nét GT. Chưa có LUT hoặc thuật toán LUMO gốc để đối chiếu. Tham khảo thêm [OPPO Reno17](https://www.oppo.com/cn/smartphones/series-reno/reno17/#one-live-section-a) và [Hassle-Kam-AI](https://github.com/swatker/Hassle-Kam-AI#readme).
 
 ![Cách chọn Ngọc trai](docs/palette.png) ![Ánh sáng mềm mại](docs/soft.png)
 
@@ -62,18 +71,18 @@ Cài APK có mã gói `vn.netgt.lab` trên Android 12 trở lên. Có thể gi�
 - Chạm vào khung ngắm để lấy nét, chụm hai ngón để zoom, vuốt ngang để chuyển chế độ. Nút **EV** hiện thanh bù sáng và thông tin ISO. Bấm số EV để đưa về 0.
 - Vuốt xuống từ nút chụp hoặc chọn **RICOH GR** để vào chế độ tông phim. Khi Camera2 cung cấp đủ thông số, các nút **≈28 mm** và **≈40 mm** đặt góc nhìn ước lượng bằng zoom. Chạm đúp một nút để chuyển **28 → 35 mm** hoặc **40 → 50 mm** rồi bấm một lần để quay lại. Đây là các nấc cắt thử nghiệm, phụ thuộc dải zoom. Trên RMX5200 có zoom dưới 1×, nếu thiếu dữ liệu tiêu cự, ứng dụng tạm ước tính 1× là 23 mm. Khi thiếu căn cứ trên máy khác, ứng dụng hiện thang zoom.
 - Chọn **XPan** trên thanh chế độ. App yêu cầu Android xoay ngang và đưa nút chụp sang phải. Chạm dấu × để về Ảnh. GR và XPan ghi nhớ màu riêng.
-- Trong **Menu → Hồ sơ ống kính**, để **Tự động** theo độ sáng, ISO và thời gian phơi hoặc tự chọn **Ngày**, **Đêm**, **Tắt**. Khi bật **Phong cảnh**, app thử điều chỉnh nhẹ sắc xanh khi khung có nhiều mảng sáng xanh nhạt. Tùy chọn này điều khiển xử lý JPEG theo ống kính. Các tùy chọn màu, giảm màn xám, xử lý của máy và khung ảnh hoạt động riêng.
-- Chọn **Menu → GT tự nhiên** để chụp đối chiếu ở 1×, EV 0, không lọc màu. Ứng dụng yêu cầu giảm tăng nét nếu máy hỗ trợ, đo độ tương phản để cân nhắc giảm màn xám và lưu thêm JPEG gốc khi có thay đổi. Tùy chọn này đưa các thiết lập liên quan về mốc so sánh.
-- Ảnh và video nằm trong `DCIM/NetGT`. **Menu → Xuất báo cáo Camera2** ghi thông tin thiết bị, bản dựng và camera vào `Download/NetGT`. Tệp có thể chứa tên ảnh gần nhất. Kiểm tra trước khi chia sẻ.
+- Trong **Sáu chấm → Cài đặt → Ảnh → Tùy chỉnh nâng cao → Hồ sơ ống kính**, để **Tự động** theo độ sáng, ISO và thời gian phơi hoặc tự chọn **Ngày**, **Đêm**, **Tắt**. Khi bật **Phong cảnh**, app thử điều chỉnh nhẹ sắc xanh khi khung có nhiều mảng sáng xanh nhạt. Tùy chọn này điều khiển xử lý JPEG theo ống kính. Các tùy chọn màu, giảm màn xám, xử lý của máy và khung ảnh hoạt động riêng.
+- Chọn **Sáu chấm → Cài đặt → Chung → GT tự nhiên** để chụp đối chiếu ở 1×, EV 0, không lọc màu. Ứng dụng yêu cầu giảm tăng nét nếu máy hỗ trợ, đo độ tương phản để cân nhắc giảm màn xám và lưu thêm JPEG gốc khi có thay đổi. Tùy chọn này đưa các thiết lập liên quan về mốc so sánh.
+- Ảnh và video nằm trong `DCIM/NetGT`. **Sáu chấm → Cài đặt → Chung → Xuất báo cáo Camera2** ghi thông tin thiết bị, bản dựng và camera vào `Download/NetGT`. Tệp có thể chứa tên ảnh gần nhất. Kiểm tra trước khi chia sẻ.
 
 ## Phạm vi xử lý
 
 Các tông C01–C05, R01–R05, H01–H05, V01–V05 và L01–L05 do dự án tự phối theo cảm hứng ColorOS 17, RICOH GR, Hasselblad, vivo và Leica trên Xiaomi. Chưa có dữ liệu để xác nhận khớp màu, thuật toán hay giao diện chính xác của một bản ROM. Đây là dự án độc lập.
 
-- Màu áp dụng khi lưu JPEG thường sRGB tối đa 16,5 MP. Bộ lọc được xử lý theo dải 64 dòng trên luồng nền. Với HDR gain map được Android 14+ nhận diện, mặc định giữ gốc. Khi cần XPan hoặc khung, app lưu cả gốc và bản SDR đã xử lý nếu được hỗ trợ. JPEG độ phân giải tối đa, ảnh từ Camera2 Extensions, DNG và video được giữ nguyên. Nếu cần bảo toàn metadata riêng của hãng hãy bật lưu JPEG gốc. Ảnh chỉnh được nén lại ở chất lượng 98.
+- Màu áp dụng khi lưu JPEG thường sRGB tối đa 16,5 MP. Bộ lọc được xử lý theo dải 64 dòng trên luồng nền. Với HDR gain map được Android 14+ nhận diện, mặc định giữ gốc. Khi cần XPan, ảnh vuông hoặc khung, app lưu cả gốc và bản SDR đã xử lý nếu được hỗ trợ. JPEG độ phân giải tối đa, ảnh từ Camera2 Extensions, DNG và video được giữ nguyên. Nếu cần bảo toàn metadata riêng của hãng hãy bật lưu JPEG gốc. Ảnh chỉnh được nén lại ở chất lượng 98.
 - Android 13 trở lên thử dựng màu trực tiếp bằng RuntimeShader. Bản xem trước dùng bảng 8 bit, mã xử lý JPEG dùng bảng 16 bit. Màn hình, xử lý của hãng, chế độ Trong và nén JPEG có thể tạo khác biệt. Trên máy thiếu hỗ trợ, bộ màu chỉ áp dụng lúc lưu.
 - Mức zoom, RAW, FPS, HDR, xóa phông, chống rung và các camera khả dụng phụ thuộc API mà ROM mở cho bên thứ ba. Mức 3× không chứng minh ống tele đang hoạt động. Không có cam kết dùng được cảm biến 200 MP ở độ phân giải tối đa.
-- Bản web mô phỏng thêm Hi-Res, ảnh động, Snap và một số thao tác giao diện. Không ghi video thật. APK có Đêm, Video, Ảnh, Chân dung, RICOH GR, XPan và Pro. Mô phỏng ở chế độ Ảnh mặc định dùng khung vuông như ảnh tham khảo. APK giữ tỉ lệ do Camera2 cung cấp. Bo góc khi mở bảng màu chỉ áp dụng cho khung ngắm. Bản web dùng ảnh mẫu, không chạy bộ lọc nhiễu theo cảm biến.
+- Bản web mô phỏng thêm Hi-Res, ảnh động, Snap và một số thao tác giao diện. Không ghi video thật. APK có Đêm, Video, Ảnh, Chân dung, RICOH GR, XPan và Pro. Mô phỏng ở chế độ Ảnh mặc định dùng khung vuông như ảnh tham khảo. APK mặc định giữ tỉ lệ do Camera2 cung cấp. Chọn **Tỷ lệ khung** trong menu sáu chấm để cắt giữa ảnh thành 1:1 trên các JPEG thường được hỗ trợ. Bo góc khi mở bảng màu chỉ áp dụng cho khung ngắm. Bản web dùng ảnh mẫu, không chạy bộ lọc nhiễu theo cảm biến.
 
 ## Phát triển
 
@@ -96,7 +105,7 @@ node tools/build.mjs --lut
 bash tests/run.sh
 ```
 
-Mở `dist/index.html` để thử ảnh mẫu hoặc chọn ảnh cục bộ. Mặc định bản mô phỏng mở màn hình Ảnh. Thêm `?camera=1&palette=1&look=C05` để mở Ngọc trai hoặc `?camera=1&palette=1&soft=1` để thử dải ánh sáng. Tham số `camera=1` ẩn thanh đầu trang trên điện thoại dọc. Dùng `?mode=photo&palette=1&engine=3&look=V03` để thử vivo ZEISS. Có thể mở riêng `?mode=xpan` hoặc `?mode=gr`. Bấm chụp rồi mở ảnh thu nhỏ để kiểm tra khung và lưu JPEG mô phỏng. Bản dựng nhúng toàn bộ ảnh và font. Có thể phục vụ bằng `python3 -m http.server 3000 --directory dist`. Tùy chọn `--lut` xuất các tệp Adobe Cube 33³ vào `dist/lut`. Dùng với ảnh sRGB đã hoàn tất chuyển đổi màu. Không áp trực tiếp lên RAW, Log hay HDR.
+Mở `dist/index.html` để thử ảnh mẫu hoặc chọn ảnh cục bộ. Mặc định bản mô phỏng mở màn hình Ảnh. Dùng `?camera=1&menu=1` để thử menu sáu chấm hoặc `?camera=1&settings=photo` để mở cài đặt ảnh. Thêm `?camera=1&palette=1&look=C05` để mở Ngọc trai hoặc `?camera=1&palette=1&soft=1` để thử dải ánh sáng. Tham số `camera=1` ẩn thanh đầu trang trên điện thoại dọc. Dùng `?mode=photo&palette=1&engine=3&look=V03` để thử vivo ZEISS. Có thể mở riêng `?mode=xpan` hoặc `?mode=gr`. Bấm chụp rồi mở ảnh thu nhỏ để kiểm tra khung và lưu JPEG mô phỏng. Bản dựng nhúng toàn bộ ảnh và font. Có thể phục vụ bằng `python3 -m http.server 3000 --directory dist`. Tùy chọn `--lut` xuất các tệp Adobe Cube 33³ vào `dist/lut`. Dùng với ảnh sRGB đã hoàn tất chuyển đổi màu. Không áp trực tiếp lên RAW, Log hay HDR.
 
 Để chạy kiểm thử giao diện tùy chọn, cài Playwright cho Python cùng Chromium rồi chạy `python3 tests/preview.py` sau bước dựng web. Kiểm thử dùng máy chủ tạm chỉ lắng nghe trên localhost.
 
@@ -105,7 +114,9 @@ Mở `dist/index.html` để thử ảnh mẫu hoặc chọn ảnh cục bộ. M
 | Thành phần | Chức năng |
 | --- | --- |
 | `app/src/main/assets/presets.json` | Danh sách mã, dải màu minh họa và hệ số dùng chung |
-| `CameraUi.java`, `Glyph.java` | Bố cục, chạm lại Ảnh và cử chỉ |
+| `CameraUi.java`, `Glyph.java`, `CameraSheets.java` | Bố cục, chạm lại Ảnh, cử chỉ, menu và cài đặt |
+| `Framing.java`, `FramingOverlay.java`, `FocusPolicy.java` | Phân tích bố cục, hiển thị gợi ý và điều chỉnh điểm đo |
+| `tools/train_veil.py`, `Optics.Veil`, `web/veil.js` | Huấn luyện bằng dữ liệu tổng hợp và ước lượng mức giảm màn trắng |
 | `QuickPalette.java`, `LightTray.java`, `PaletteDialog.java`, `FilmCards.java`, `CardStrip.java`, `ColorPad.java` | Chọn nhanh, chỉnh nâng cao, thu nhỏ ảnh mẫu, vuốt thẻ và lưới chấm |
 | `MainActivity.java`, `Probe.java`, `Vendor.java` | Quản lý phiên Camera2, khả năng thiết bị và phần mở rộng |
 | `Engine.java`, `Look.java`, `FilmCube.java`, `FilmPreview.java` | Thiết lập màu cho mỗi lần chụp, phép biến đổi màu và xem trước GPU |

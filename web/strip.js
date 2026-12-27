@@ -6,18 +6,21 @@ const engines = [
   ["Leica", "Phong cảnh · bóng sâu"],
 ];
 let engine = 0;
-let cacheSource, cacheEngine;
+let cacheSource, cacheEngine, cacheLevel;
 const inputs = new Map();
 function basePixels(from) {
-  if (!engine) return from;
-  if (cacheSource !== source || cacheEngine !== engine) {
+  const level = correctionLevel();
+  if (!engine && !level) return from;
+  if (cacheSource !== source || cacheEngine !== engine || cacheLevel !== level) {
+    cacheLevel = level;
     inputs.clear();
     cacheSource = source;
     cacheEngine = engine;
   }
   if (!inputs.has(from)) {
-    const out = new ImageData(from.width, from.height);
-    colorPixels(from.data, out.data, table(styles.length + engine), 100, 0, 0);
+    const corrected = clearVeil(from, level);
+    const out = engine ? new ImageData(from.width, from.height) : corrected;
+    if (engine) colorPixels(corrected.data, out.data, table(styles.length + engine), 100, 0, 0);
     inputs.set(from, out);
   }
   return inputs.get(from);
@@ -49,6 +52,7 @@ function chooseEngine(n) {
 }
 function enginePicker() {
   if (busy() || ["video", "high"].includes(mode)) return;
+  stopSuggestion();
   pop("Xử lý ảnh");
   engines.forEach(([title, desc], n) => {
     const b = line(title, engine === n ? "✓" : "", () => {
@@ -136,6 +140,8 @@ function openPalette() {
   quickPalette(!quickOpen());
 }
 function quickPalette(on) {
+  stopSuggestion();
+  closeSheet();
   if (ed()) editor(false);
   if (on) show($("evbox"), false);
   $("screen").classList.toggle("choosing", on);
@@ -174,7 +180,7 @@ function drawSides() {
   ]) {
     const el = $(id);
     const style = ids[(ids.indexOf(s.id) + n + ids.length) % ids.length];
-    const k = [sourceNo, style, s.light].join("/");
+    const k = [sourceNo, style, s.light, correctionLevel()].join("/");
     show(el, n > 0 || s.id >= 0);
     if (el.hidden || el.dataset.generation === k) continue;
     el.dataset.generation = k;

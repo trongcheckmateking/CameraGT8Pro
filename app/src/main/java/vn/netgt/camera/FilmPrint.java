@@ -70,6 +70,8 @@ final class FilmPrint {
       if (units == 0) throw new IllegalArgumentException("Small XPan");
       width = 65 * units;
       height = 24 * units;
+    } else if (shot.square) {
+      width = height = Math.min(w, h);
     } else {
       width = w;
       height = h;

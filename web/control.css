@@ -1,0 +1,319 @@
+#screen #tools #compose {
+  margin-left: auto;
+  margin-right: 10px;
+  color: white;
+  border-radius: 50%;
+}
+#screen #tools #compose[aria-pressed="true"] svg {
+  stroke: url(#prism);
+}
+#screen.shortcutOpen #tools #menu {
+  background: white;
+  color: black;
+}
+#composition {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  overflow: hidden;
+  z-index: 1;
+}
+#composition:before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: conic-gradient(from -70deg, #ffb220, #39ca99, #73adff, #ff7395, #ffbd32, #ffbd32, #ffb220);
+  mask:
+    linear-gradient(black, transparent 3.2%, transparent 96%, black),
+    linear-gradient(90deg, black, transparent 3.2%, transparent 96%, black);
+}
+#composition:not(.result):after {
+  content: "";
+  position: absolute;
+  inset: 3%;
+  background: radial-gradient(circle, #ffffffa6 1.25px, transparent 1.55px) 50% 50% / 13px 13px;
+  mask: linear-gradient(transparent, #000 50%, transparent) 0 calc(var(--sweep) * 2 - 50%) / 100% 180%
+    no-repeat;
+  opacity: 0.74;
+}
+#scanText {
+  position: absolute;
+  left: 4%;
+  width: 92%;
+  top: 10px;
+  padding: 6px 8px;
+  background: #080808cf;
+  color: #fff;
+  white-space: pre-line;
+  font-size: 13px;
+  line-height: 1.38;
+  border-radius: 5px;
+  text-align: center;
+  z-index: 1;
+}
+#composition.suggestion i {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  border: 2px solid white;
+  box-shadow: 0 0 4px #0005;
+}
+#composition.suggestion #targetPoint {
+  height: 9px;
+  width: 9px;
+  border: 0;
+  background: #ffbc15;
+}
+#cameraSheet {
+  position: absolute;
+  inset: 0;
+  z-index: 13;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  padding: 0 13px 44px;
+  color: #f2f2f2;
+}
+#cameraSheet.shortcuts:before {
+  content: "";
+  position: absolute;
+  inset: calc(var(--upper) + var(--finder, 390px)) 0 0;
+  background: black;
+  z-index: -1;
+}
+#screen.shortcutOpen :is(.dock, #rail),
+#screen.moreOpen :is(.dock, #rail, #zoomrow) {
+  visibility: hidden;
+}
+#cameraSheet:is(.shortcuts, .moreSheet) > div {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  padding: 23px 10px 25px;
+  gap: 13px 0;
+  border: 1px solid #393939;
+  background: linear-gradient(150deg, #232323ee, #121212fa 72%);
+  backdrop-filter: blur(32px);
+  border-radius: 34px;
+  box-shadow: inset 0 1px 1px #ffffff0a;
+}
+#cameraSheet:is(.shortcuts, .moreSheet) > div button {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  color: #fff;
+  font-size: 11px;
+  font-weight: 450;
+  padding: 0;
+  min-height: 79px;
+}
+#cameraSheet:is(.shortcuts, .moreSheet) > div i {
+  background: linear-gradient(155deg, #333, #1a1a1a);
+  box-shadow:
+    inset 0 0 15px #fff1,
+    inset 0 1px 3px #fff2;
+  border: 1px solid #505050;
+  border-radius: 50%;
+  height: 59px;
+  width: 59px;
+  display: grid;
+  place-items: center;
+  font-style: normal;
+}
+#cameraSheet:is(.shortcuts, .moreSheet) i svg {
+  height: 24px;
+  width: 24px;
+  stroke-width: 1.5;
+}
+#cameraSheet:is(.shortcuts, .moreSheet) button[aria-pressed="true"] i {
+  background: #ffb600;
+  border-color: #ffce60;
+  color: #161616;
+}
+#cameraSheet.moreSheet {
+  background: linear-gradient(#0003, #000c 36%, #000f);
+  padding-bottom: 46px;
+}
+#cameraSheet.moreSheet > div {
+  background: #282828ed;
+  gap: 4px;
+  padding-block: 15px;
+}
+#cameraSheet.moreSheet > div i {
+  border: none;
+  box-shadow: none;
+  background: none;
+  width: 41px;
+  height: 41px;
+}
+#cameraSheet.moreSheet button {
+  text-transform: uppercase;
+}
+#cameraSheet.moreSheet > button {
+  align-self: center;
+  color: #ffb51d;
+  background: #1c1c1c;
+  border-radius: 20px;
+  font-size: 15px;
+  padding: 8px 16px;
+  margin-top: 12px;
+}
+#cameraSheet.preferences {
+  justify-content: flex-start;
+  background: #000;
+  padding: clamp(20px, 5%, 35px) 17px 0;
+  gap: 15px;
+}
+.prefHead,
+#prefTabs,
+.prefHead button {
+  display: flex;
+  align-items: center;
+}
+.prefHead {
+  gap: 12px;
+  font-size: 21px;
+  margin-top: 18px;
+}
+.prefHead b {
+  font-weight: 600;
+}
+.prefHead button {
+  height: 43px;
+  width: 43px;
+  border-radius: 50%;
+  background: #1e1e1e;
+  justify-content: center;
+}
+.prefHead svg {
+  width: 26px;
+  height: 26px;
+  stroke-width: 1.5px;
+}
+#prefTabs {
+  border-radius: 24px;
+  background: #1b1b1b;
+  padding: 4px;
+}
+#prefTabs button {
+  flex: 1;
+  border-radius: 21px;
+  font-weight: 550;
+  font-size: 17px;
+  line-height: 34px;
+}
+#prefTabs [aria-pressed="true"] {
+  background: #464646;
+}
+#prefScroll {
+  flex: 1;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: none;
+  padding-bottom: 25px;
+  touch-action: pan-y;
+}
+#prefScroll h4 {
+  margin: 13px 17px 11px;
+  font-size: 14px;
+  font-weight: 500;
+  color: #999;
+}
+#prefScroll section {
+  border-radius: 23px;
+  background: linear-gradient(145deg, #212121, #171717);
+  padding: 3px 17px;
+  margin-bottom: 17px;
+}
+#prefScroll button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 11px;
+  min-height: 54px;
+  font-size: 17px;
+  line-height: 1.39;
+  font-weight: 500;
+  letter-spacing: -0.35px;
+  width: 100%;
+  text-align: left;
+  padding: 12px 0;
+}
+#prefScroll button + button {
+  border-top: 1px solid #353535;
+}
+#prefScroll small {
+  display: block;
+  color: #aaa;
+  font-size: 14px;
+  letter-spacing: 0;
+  font-weight: 400;
+  margin-top: 2px;
+}
+#prefScroll em {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: #bbb;
+  text-align: right;
+  font-size: 15px;
+  font-style: normal;
+  font-weight: 400;
+  white-space: nowrap;
+}
+#prefScroll em b {
+  font-size: 24px;
+  line-height: 1;
+  font-weight: 300;
+  color: #808080;
+}
+#prefScroll button i {
+  width: 48px;
+  flex-shrink: 0;
+  border-radius: 16px;
+  background: #555;
+  padding: 3px;
+}
+#prefScroll button i:before {
+  content: "";
+  display: block;
+  background: white;
+  height: 21px;
+  width: 21px;
+  border-radius: 100%;
+  box-shadow: 0 1px 3px #0006;
+}
+#prefScroll [aria-checked="true"] i {
+  background: #ffb400;
+}
+#prefScroll [aria-checked="true"] i:before {
+  margin-left: auto;
+}
+#prefScroll [data-option="reset"] span {
+  color: #ff766a;
+}
+#screen.moreOpen .guides {
+  opacity: 0;
+}
+@media (max-height: 665px) {
+  #cameraSheet.shortcuts {
+    padding-bottom: 15px;
+  }
+  #cameraSheet.shortcuts > div {
+    padding-block: 10px;
+    gap: 4px;
+  }
+  #cameraSheet.shortcuts > div button {
+    min-height: 64px;
+  }
+  #cameraSheet.shortcuts > div i {
+    width: 45px;
+    height: 45px;
+  }
+  .prefHead {
+    margin-top: 0;
+  }
+}

@@ -57,7 +57,7 @@ final class Clarity {
       Engine engine)
       throws Exception {
     boolean spatial = shot != null && shot.light != Optics.Light.OFF;
-    boolean print = shot != null && (shot.xpan || shot.frame.paper != 0);
+    boolean print = shot != null && (shot.square || shot.xpan || shot.frame.paper != 0);
     boolean colored = look != null && look.active();
     if (engine == Engine.GT && !active && !colored && !spatial && !print)
       return original(context, data, "JPEG");
@@ -84,6 +84,7 @@ final class Clarity {
       int strength = 0;
       Optics.Profile profile = null;
       Optics.Sky sky = spatial && shot.texture && !portrait ? new Optics.Sky() : null;
+      Optics.Veil veil = active && spatial && shot.smart ? new Optics.Veil() : null;
       int skyShift = 0;
       if (active || spatial) {
         opt.inSampleSize = 8;
@@ -94,6 +95,7 @@ final class Clarity {
           for (int p : row) {
             hist[Tone.luma(p)]++;
             if (sky != null) sky.sample(p);
+            if (veil != null) veil.sample(p);
           }
         }
         int total = bmp.getWidth() * bmp.getHeight();
@@ -106,8 +108,11 @@ final class Clarity {
                   shot.iso,
                   shot.exposure,
                   Tone.percentile(hist, total, 50));
-          profile = new Optics.Profile(shot.lens, dark, portrait, shot.texture, engine);
+          profile =
+              new Optics.Profile(
+                  shot.lens, dark, portrait, shot.texture, engine, shot.zoom, shot.uncertain);
           strength = profile.veil(strength, Tone.percentile(hist, total, 50));
+          if (veil != null) strength = veil.adjust(strength, hist, profile, engine, portrait);
           spatial = !profile.bypass();
           if (sky != null) skyShift = sky.correction(shot.lens, dark, total);
         }
@@ -191,14 +196,14 @@ final class Clarity {
                   + " S"
                   + skyShift;
       String suffix =
-          (shot != null && shot.xpan ? "_XPAN" : "")
+          (shot != null && shot.xpan ? "_XPAN" : shot != null && shot.square ? "_SQ" : "")
               + (shot != null && shot.frame.paper > 0 ? "_FRAME" : "")
               + (colored ? "_" + look.code : "");
       if (suffix.isEmpty())
         suffix = engine != Engine.GT ? "_" + engine.name() : profile != null ? "_GT" : "_TRONG";
       dst.setAttribute(
           TAG_SOFTWARE,
-          "NetGT Lab 0.8.0 "
+          "NetGT Lab 0.9.0 "
               + engine.name()
               + " D"
               + strength

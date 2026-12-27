@@ -72,6 +72,15 @@ enum Engine {
       default:
         break;
     }
+    // Ease outward contrast over the outer three LUT intervals so a dark
+    // texture or bright lamp is less likely to collapse into one code value.
+    if ((light - y) * (y - .5) > 0) {
+      double t = unit((32 * Math.min(y, 1 - y) - 1) / 3);
+      double blend = t * t * (3 - 2 * t);
+      light = y + (light - y) * blend;
+      sat = 1 + (sat - 1) * blend;
+      warm *= blend;
+    }
     light = unit(light);
     double red = (r - y) * sat + warm, green = (g - y) * sat, blue = (b - y) * sat - warm;
     double gain =

@@ -17,6 +17,7 @@ final class Shot {
   final FrameStyle frame;
   final long exposure;
   final float zoom, mm;
+  final boolean square, smart, uncertain;
 
   Shot(
       Lens lens,
@@ -30,6 +31,29 @@ final class Shot {
       FrameStyle frame,
       float zoom,
       float mm) {
+    this(
+        lens, light, night, texture, xpan, physical, iso, exposure, frame, zoom, mm, false, false,
+        false);
+  }
+
+  Shot(
+      Lens lens,
+      Light light,
+      boolean night,
+      boolean texture,
+      boolean xpan,
+      boolean physical,
+      int iso,
+      long exposure,
+      FrameStyle frame,
+      float zoom,
+      float mm,
+      boolean square,
+      boolean smart,
+      boolean uncertain) {
+    this.square = square;
+    this.smart = smart;
+    this.uncertain = uncertain;
     this.lens = lens;
     this.light = light;
     this.night = night;
@@ -66,7 +90,10 @@ final class Shot {
         time > 0 ? time : exposure,
         frame,
         zoom,
-        mm);
+        mm,
+        square,
+        smart,
+        uncertain);
   }
 
   static float focal(CameraCharacteristics c, Float actual) {
@@ -101,7 +128,7 @@ final class Shot {
     final Look look;
     final Map<String, CameraCharacteristics> modules;
     final Light light;
-    final boolean night, texture, xpan;
+    final boolean night, texture, xpan, square, smart;
     final FrameStyle frame;
     final CaptureResult previous;
 
@@ -112,7 +139,12 @@ final class Shot {
       zoom = a.zoom;
       previous = a.lastStats;
       modules = new HashMap<>(a.modules);
-      light = a.adapt;
+      smart = a.automaticEdit;
+      square = a.square();
+      light =
+          a.adapt == Light.AUTO && !a.autoNight && a.mode != MainActivity.NIGHT
+              ? Light.DAY
+              : a.adapt;
       night = a.mode == MainActivity.NIGHT;
       texture = a.detail;
       xpan = a.mode == MainActivity.XPAN;
@@ -150,7 +182,10 @@ final class Shot {
             0,
             frame,
             zoom,
-            0);
+            0,
+            square,
+            smart,
+            false);
       }
     }
 
@@ -178,6 +213,12 @@ final class Shot {
           if (localTime != null) t = localTime;
         }
       }
+      Integer af = r == null ? null : r.get(CaptureResult.CONTROL_AF_STATE);
+      boolean uncertain =
+          af != null
+              && (af == CaptureResult.CONTROL_AF_STATE_NOT_FOCUSED_LOCKED
+                  || af == CaptureResult.CONTROL_AF_STATE_PASSIVE_UNFOCUSED
+                  || af == CaptureResult.CONTROL_AF_STATE_ACTIVE_SCAN);
       return new Shot(
           lens(Probe.back(main), equiv, zoom),
           light,
@@ -189,7 +230,10 @@ final class Shot {
           t == null ? 0 : t,
           frame,
           zoom,
-          equiv);
+          equiv,
+          square,
+          smart,
+          uncertain);
     }
   }
 }

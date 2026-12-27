@@ -108,6 +108,59 @@ final class Optics {
     }
   }
 
+  /**
+   * Ridge estimate trained on synthetic patches (tools/train_veil.py). Only re-weight the existing
+   * correction, never override a histogram veto.
+   */
+  static final class Veil {
+    final int[] minima = new int[256];
+    long spread;
+    int n;
+
+    void sample(int p) {
+      int r = p >> 16 & 255, g = p >> 8 & 255, b = p & 255;
+      int lo = Math.min(r, Math.min(g, b));
+      minima[lo]++;
+      spread += Math.max(r, Math.max(g, b)) - lo;
+      n++;
+    }
+
+    double estimate(int[] hist) {
+      if (n < 128) return 0;
+      int lo = Tone.percentile(hist, n, 2),
+          mid = Tone.percentile(hist, n, 50),
+          hi = Tone.percentile(hist, n, 98);
+      int dark = Tone.percentile(minima, n, 2);
+      return Math.min(
+          82,
+          Math.max(
+              0,
+              -19.1796445
+                  - .2351 * lo
+                  - .1158061 * mid
+                  + .0306489 * hi
+                  + 1.4170936 * dark
+                  + .5308732 * spread / n
+                  - .6073207 * lo * dark / 255));
+    }
+
+    int adjust(int base, int[] hist, Profile profile, Engine engine, boolean portrait) {
+      if (base <= 0 || n < 128 || profile.lens == Lens.FRONT || profile.dark > .60f) return base;
+      int mid = Tone.percentile(hist, n, 50);
+      double evidence = clamp((estimate(hist) - 6) / 42);
+      double style =
+          engine == Engine.L
+              ? .92
+              : engine == Engine.H
+                  ? .96
+                  : engine == Engine.GR ? .98 : engine == Engine.V ? 1.03 : 1;
+      double gain = (.58 + .58 * evidence) * style;
+      if (portrait || mid > 175 || profile.dark > .24f) gain = Math.min(1, gain);
+      int cap = profile.lens == Lens.TELE ? 5 : profile.lens == Lens.ULTRA ? 9 : 11;
+      return Math.min(cap, Math.max(0, (int) Math.round(base * gain)));
+    }
+  }
+
   /** Filter immutable original rows. Callers keep one untouched row above and below a strip. */
   static final class Profile {
     final Lens lens;
@@ -120,6 +173,17 @@ final class Optics {
     }
 
     Profile(Lens lens, float dark, boolean portrait, boolean texture, Engine engine) {
+      this(lens, dark, portrait, texture, engine, lens == Lens.ULTRA ? .6f : 1f, false);
+    }
+
+    Profile(
+        Lens lens,
+        float dark,
+        boolean portrait,
+        boolean texture,
+        Engine engine,
+        float zoom,
+        boolean uncertain) {
       this.lens = lens;
       this.dark = dark;
       int yNoise, cNoise, boost, noise;
@@ -148,13 +212,28 @@ final class Optics {
           boost = 0;
           noise = 19;
       }
+      // Keep street grain on the main, protect small coloured detail on the ultra-wide,
+      // and make the warm portrait rendering gentler when the tele is used in low light.
+      float chromaScale = 1;
+      if (engine == Engine.GR && lens == Lens.ULTRA) chromaScale = 1.09f;
+      if (engine == Engine.V && lens == Lens.TELE) chromaScale = 1.06f;
+      if (engine == Engine.H && lens == Lens.TELE) chromaScale = 1.04f;
       smooth = Math.round(dark * yNoise * engine.lumaNoise);
-      colour = Math.round(dark * cNoise * engine.chromaNoise);
+      colour = Math.round(dark * cNoise * engine.chromaNoise * chromaScale);
+      // Use the identified module first. A 3x request can still be a digital main crop.
+      float nativeZoom = lens == Lens.TELE ? 3f : lens == Lens.ULTRA ? .6f : 1f;
+      float crop = Math.max(1f, zoom / nativeZoom);
+      float guard = 1f / (1f + .42f * (crop - 1f));
+      if (engine == Engine.V && lens == Lens.ULTRA) guard *= .90f;
+      if (engine == Engine.GR && lens == Lens.ULTRA) guard *= .92f;
+      if (engine == Engine.H && lens == Lens.TELE) guard *= .94f;
+      if (engine == Engine.L && lens == Lens.TELE) guard *= .94f;
       detail =
-          portrait || lens == Lens.FRONT
+          uncertain || portrait || lens == Lens.FRONT
               ? 0
               : Math.round(
                   boost
+                      * guard
                       * engine.texture
                       * (texture ? (lens == Lens.TELE ? 1.15f : 1.30f) : 1f)
                       * (1 - dark));
