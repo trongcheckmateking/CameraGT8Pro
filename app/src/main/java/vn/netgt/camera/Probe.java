@@ -222,6 +222,19 @@ final class Probe {
       String zoomTiming,
       java.util.List<String> switches)
       throws Exception {
+    return read(cm, preview, note, seen, timing, zoomTiming, switches, Collections.emptyMap());
+  }
+
+  static String read(
+      CameraManager cm,
+      String preview,
+      String note,
+      Map<String, String> seen,
+      String timing,
+      String zoomTiming,
+      List<String> switches,
+      Map<String, Object> capture)
+      throws Exception {
     JSONObject root =
         new JSONObject()
             .put("app", "Nét GT Lab " + MainActivity.VERSION)
@@ -237,6 +250,8 @@ final class Probe {
             .put("zoomTiming", zoomTiming)
             .put("zoomTransitions", new JSONArray(switches))
             .put("lastEvent", note);
+    for (Map.Entry<String, Object> e : capture.entrySet())
+      root.put(e.getKey(), JSONObject.wrap(e.getValue()));
     Set<String> visible = new LinkedHashSet<>(Arrays.asList(cm.getCameraIdList()));
     Set<String> ids = new LinkedHashSet<>(visible);
     for (String id : visible)

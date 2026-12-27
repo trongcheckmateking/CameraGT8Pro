@@ -74,7 +74,7 @@ import java.util.concurrent.*;
 
 @SuppressWarnings("deprecation")
 public final class MainActivity extends Activity implements TextureView.SurfaceTextureListener {
-  static final String VERSION = "0.12.0";
+  static final String VERSION = "0.13.0";
   static final int NIGHT = 0, PHOTO = 1, PEOPLE = 2, PRO = 3, VIDEO = 4, GR = 5, XPAN = 6;
   static final int BG = 0xff000000, GRAY = 0xffacb3b8, PANEL = 0xff22262a;
   static final String[] MODES = {"Đêm", "Ảnh", "Chân dung", "Pro", "Video", "RICOH GR", "XPan"};
@@ -221,6 +221,23 @@ public final class MainActivity extends Activity implements TextureView.SurfaceT
   boolean squarePhoto, flexible, allowFocusRegion;
   boolean autoNight = true;
   long focusDeadline;
+  final CaptureTrace trace = new CaptureTrace();
+  final FocusPolicy.Stability sceneStable = new FocusPolicy.Stability();
+  MeteringRectangle[] exposurePoint;
+  long statsAt = -1;
+  String physicalId;
+  Float lensPosition;
+  Integer liveAf;
+  boolean focusMoving;
+  FocusPolicy.Profile tappedProfile;
+  Rect focusSensor;
+  int focusX, focusY;
+  boolean retried;
+  int pendingFocus = -1;
+  boolean passiveWait;
+  Runnable focusTimeout;
+  CaptureRequest.Builder warmStill;
+  boolean zslDisabled;
   String status = "Đang mở camera…";
   SharedPreferences prefs;
   OrientationEventListener orientation;
@@ -907,15 +924,13 @@ public final class MainActivity extends Activity implements TextureView.SurfaceT
     captureIndex++;
     waiting = false;
     request = null;
-    lastStats = null;
+    warmStill = null;
+    clearObservation();
+    clearWait();
     autoIso = 100;
     autoTime = 10000000L;
     ready = false;
-    point = null;
-    focusDeadline = 0;
-    focusSerial++;
-    guide.fx = -1;
-    guide.invalidate();
+    clearPoint("session");
     if (vendor != null) vendor.close();
     if (session != null) {
       session.close();
@@ -979,11 +994,8 @@ public final class MainActivity extends Activity implements TextureView.SurfaceT
     ev = 0;
     if (reuse && !highRes && !dng() && output.equals(stillSize())) {
       releaseGuard();
-      point = null;
-      guide.fx = -1;
-      focusDeadline = 0;
-      ++focusSerial;
-      lastStats = null;
+      clearPoint("mode");
+      clearObservation();
       autoIso = 100;
       autoTime = 10000000L;
       if (repeat()) {
@@ -1181,20 +1193,13 @@ public final class MainActivity extends Activity implements TextureView.SurfaceT
     boolean reset = point != null || autoEv != 0;
     layout.framing.stop();
     float previousZoom = zoom;
-    lastStats = null;
+    clearObservation();
     zoom = z;
     if (reset) fastPreview = null;
     boolean changedEv = autoEv != 0;
     releaseGuard();
     if (changedEv) showEV();
-    if (point != null || guide.fx >= 0) {
-      point = null;
-      focusDeadline = 0;
-      focusSerial++;
-      tapAf = false;
-      guide.fx = -1;
-      guide.invalidate();
-    }
+    if (point != null || guide.fx >= 0) clearPoint("zoom");
     zoomRow.update(zoom);
     if (session != null && !repeatZoom()) {
       rejectZoom(previousZoom);
@@ -1615,12 +1620,14 @@ public final class MainActivity extends Activity implements TextureView.SurfaceT
     String zoomSummary =
         zoomFlow.summary() + " | method=" + (zoomMethod != null ? "ZOOM_RATIO" : "AUTO");
     List<String> switches = zoomFlow.transitions();
+    Map<String, Object> capture = trace.snapshot();
     reporting = true;
     reportButton.setText("Đang đọc");
     diagnostics.execute(
         () -> {
           try {
-            String data = Probe.read(cm, sample, note, observations, pacing, zoomSummary, switches);
+            String data =
+                Probe.read(cm, sample, note, observations, pacing, zoomSummary, switches, capture);
             MediaFiles out =
                 MediaFiles.save(this, "json", s -> s.write(data.getBytes(StandardCharsets.UTF_8)));
             ui.post(
@@ -1881,6 +1888,7 @@ public final class MainActivity extends Activity implements TextureView.SurfaceT
                 configError();
                 return;
               }
+              if (recorder == null) prepareStill();
               if (recorder != null) {
                 try {
                   recorder.start();
@@ -1975,8 +1983,10 @@ public final class MainActivity extends Activity implements TextureView.SurfaceT
     if (point != null) {
       if (allowFocusRegion && region(CONTROL_MAX_REGIONS_AF) && can(CONTROL_AF_REGIONS))
         b.set(CONTROL_AF_REGIONS, point);
-      if (region(CONTROL_MAX_REGIONS_AE) && can(CONTROL_AE_REGIONS) && !manual())
-        b.set(CONTROL_AE_REGIONS, point);
+      if (exposurePoint != null
+          && region(CONTROL_MAX_REGIONS_AE)
+          && can(CONTROL_AE_REGIONS)
+          && !manual()) b.set(CONTROL_AE_REGIONS, exposurePoint);
     }
     if (can(CONTROL_ZOOM_RATIO)) {
       b.set(CONTROL_ZOOM_RATIO, zoom);
@@ -2007,7 +2017,8 @@ public final class MainActivity extends Activity implements TextureView.SurfaceT
       b.set(CONTROL_AWB_MODE, wb);
     if (mode == NIGHT || mode == PEOPLE) {
       int scene = mode == NIGHT ? CONTROL_SCENE_MODE_NIGHT : CONTROL_SCENE_MODE_FACE_PRIORITY;
-      if (can(CONTROL_MODE)
+      if (!tapAf
+          && can(CONTROL_MODE)
           && can(CONTROL_SCENE_MODE)
           && Probe.has(cc.get(CONTROL_AVAILABLE_SCENE_MODES), scene)
           && Probe.has(cc.get(CONTROL_AVAILABLE_MODES), CONTROL_MODE_USE_SCENE_MODE)) {
@@ -2098,6 +2109,7 @@ public final class MainActivity extends Activity implements TextureView.SurfaceT
   }
 
   boolean repeat() {
+    sceneStable.reset();
     zoomFlow.supersede();
     fastPreview = null;
     return submitPreview(false);
@@ -2186,31 +2198,53 @@ public final class MainActivity extends Activity implements TextureView.SurfaceT
           if (actualZoom != null && Math.abs(actualZoom - zoom) > .04f) return;
           Float requestedZoom = r.get(CONTROL_ZOOM_RATIO);
           if (requestedZoom != null && Math.abs(requestedZoom - zoom) > .005f) return;
-          if (focusDeadline != 0
-              && Integer.valueOf(focusSerial).equals(r.getTag())
-              && result.getFrameNumber() >= triggerFrame) {
-            Integer state = result.get(CaptureResult.CONTROL_AF_STATE);
-            if (state != null
-                && (state == CaptureResult.CONTROL_AF_STATE_FOCUSED_LOCKED
-                    || state == CaptureResult.CONTROL_AF_STATE_NOT_FOCUSED_LOCKED)) {
-              focusDeadline = 0;
-              boolean sharp = state == CaptureResult.CONTROL_AF_STATE_FOCUSED_LOCKED;
-              guide.focusColor = sharp ? 0xff71e2a4 : Glyph.RED;
-              guide.invalidate();
-              if (!sharp && tipEnabled && !busy)
-                say(
-                    nearLimit(result)
-                        ? "Lùi máy ra xa một chút rồi chạm lấy nét"
-                        : "Chưa lấy được nét · Chạm vào vùng có chi tiết");
-            }
-          }
-          lastStats = result;
-          if (!changed && now - lastHud < 260) return;
-          lastHud = now;
-          Integer sens = result.get(CaptureResult.SENSOR_SENSITIVITY);
-          Long t = result.get(CaptureResult.SENSOR_EXPOSURE_TIME);
+          if (cmd != null && !zoomFlow.current(cmd)) return;
+          if (r.getTag() instanceof Integer && !Integer.valueOf(focusSerial).equals(r.getTag()))
+            return;
+          if (point != null && !Integer.valueOf(focusSerial).equals(r.getTag())) return;
+          CaptureResult local = FocusPolicy.physical(result, lens);
+          Integer sens = FocusPolicy.read(local, result, CaptureResult.SENSOR_SENSITIVITY);
+          Long t = FocusPolicy.read(local, result, CaptureResult.SENSOR_EXPOSURE_TIME);
           if (sens != null) autoIso = sens;
           if (t != null) autoTime = t;
+          lastStats = result;
+          statsAt = now;
+          boolean switched = physicalId != null && lens != null && !physicalId.equals(lens);
+          physicalId = lens;
+          lensPosition = FocusPolicy.read(local, result, CaptureResult.LENS_FOCUS_DISTANCE);
+          focusMoving =
+              Integer.valueOf(LENS_STATE_MOVING)
+                  .equals(FocusPolicy.read(local, result, CaptureResult.LENS_STATE));
+          liveAf = result.get(CaptureResult.CONTROL_AF_STATE);
+          Integer ae = result.get(CaptureResult.CONTROL_AE_STATE);
+          if (changed || switched) sceneStable.reset();
+          sceneStable.observe(
+              now,
+              !busy
+                  && point == null
+                  && !focusMoving
+                  && !zoomRow.moving()
+                  && (modules.isEmpty() || lens != null)
+                  && Integer.valueOf(CONTROL_AF_STATE_PASSIVE_FOCUSED).equals(liveAf)
+                  && ae != null
+                  && (ae == CONTROL_AE_STATE_CONVERGED || ae == CONTROL_AE_STATE_LOCKED)
+                  && sens != null
+                  && t != null
+                  && !FocusPolicy.dim(sens, t));
+          if (point != null
+              && !waiting
+              && (switched
+                  || (changed && tapAf && currentProfile().band == FocusPolicy.Band.FIXED))) {
+            clearPoint("lensChanged");
+            repeat();
+            resumePending("lensChanged");
+          } else if (tapAf && focusDeadline != 0) {
+            focusResult(focusSerial, result.getFrameNumber(), liveAf, focusMoving);
+          } else if (passiveWait && !FocusPolicy.scanning(liveAf, focusMoving)) {
+            resumePending("settled");
+          }
+          if (!changed && now - lastHud < 260) return;
+          lastHud = now;
           String caption = "ISO " + (sens == null ? "—" : sens) + "   " + speed(t == null ? 0 : t);
           live =
               caption
@@ -2219,7 +2253,7 @@ public final class MainActivity extends Activity implements TextureView.SurfaceT
                   + " | AF="
                   + result.get(CaptureResult.CONTROL_AF_STATE)
                   + " | focusDiopters="
-                  + result.get(CaptureResult.LENS_FOCUS_DISTANCE)
+                  + lensPosition
                   + " | mm="
                   + result.get(CaptureResult.LENS_FOCAL_LENGTH)
                   + " | EVsteps="
@@ -2262,18 +2296,58 @@ public final class MainActivity extends Activity implements TextureView.SurfaceT
     }
   }
 
-  boolean nearLimit(CaptureResult r) {
-    if (r == null || cc == null) return false;
-    try {
-      String active = r.get(CaptureResult.LOGICAL_MULTI_CAMERA_ACTIVE_PHYSICAL_ID);
-      CameraCharacteristics info = active == null ? cc : modules.get(active);
-      if (info == null) return false;
-      return FocusPolicy.close(
-          r.get(CaptureResult.LENS_FOCUS_DISTANCE),
-          info.get(CameraCharacteristics.LENS_INFO_MINIMUM_FOCUS_DISTANCE));
-    } catch (RuntimeException ignored) {
-      return false;
+  void clearObservation() {
+    sceneStable.reset();
+    statsAt = -1;
+    lastStats = null;
+    physicalId = null;
+    lensPosition = null;
+    liveAf = null;
+    focusMoving = false;
+  }
+
+  FocusPolicy.Profile currentProfile() {
+    CameraCharacteristics active = modules.get(physicalId);
+    if (active == null && !modules.isEmpty() && Probe.back(cc)) {
+      // While a switch settles, use only an unambiguous module match. Never invent an ID.
+      Optics.Lens fallback = null;
+      if (lastStats != null && "RMX5200".equalsIgnoreCase(Build.MODEL)) {
+        Float f = lastStats.get(CaptureResult.LENS_FOCAL_LENGTH),
+            aperture = lastStats.get(CaptureResult.LENS_APERTURE);
+        if (f != null && aperture != null) fallback = Optics.gtLens(f, aperture);
+      }
+      if (fallback == null && zoom < .91f) fallback = Optics.Lens.ULTRA;
+      if (fallback != null)
+        for (CameraCharacteristics info : modules.values()) {
+          float mm = Shot.focal(info, null);
+          if (mm > 0 && Optics.lens(true, mm, zoom) == fallback) {
+            if (active != null) {
+              active = null;
+              break;
+            }
+            active = info;
+          }
+        }
     }
+    return FocusPolicy.profile(
+        cc,
+        active,
+        !modules.isEmpty(),
+        zoom,
+        lensPosition,
+        FocusPolicy.dim(autoIso, autoTime) || mode == NIGHT);
+  }
+
+  void clearPoint(String reason) {
+    trace.endFocus(SystemClock.elapsedRealtime(), reason);
+    ++focusSerial;
+    triggerFrame = Long.MAX_VALUE;
+    tapAf = allowFocusRegion = false;
+    point = exposurePoint = null;
+    tappedProfile = null;
+    focusDeadline = 0;
+    guide.fx = -1;
+    guide.invalidate();
   }
 
   void focus(float x, float y) {
@@ -2288,19 +2362,14 @@ public final class MainActivity extends Activity implements TextureView.SurfaceT
         || texture.getHeight() < 1
         || !Float.isFinite(x)
         || !Float.isFinite(y)) return;
-    boolean afRegion = region(CONTROL_MAX_REGIONS_AF) && can(CONTROL_AF_REGIONS);
-    boolean aeRegion = region(CONTROL_MAX_REGIONS_AE) && can(CONTROL_AE_REGIONS) && !manual();
-    CameraCharacteristics current = cc;
-    if (lastStats != null) {
-      String active = lastStats.get(CaptureResult.LOGICAL_MULTI_CAMERA_ACTIVE_PHYSICAL_ID);
-      if (active != null && modules.get(active) != null) current = modules.get(active);
-    }
-    Float min = current.get(CameraCharacteristics.LENS_INFO_MINIMUM_FOCUS_DISTANCE);
-    boolean movable =
-        (min == null || min > 0)
-            && Probe.has(cc.get(CONTROL_AF_AVAILABLE_MODES), CONTROL_AF_MODE_AUTO);
-    boolean trigger = movable && can(CONTROL_AF_MODE) && can(CONTROL_AF_TRIGGER);
-    if (!(afRegion && movable) && !aeRegion && !trigger) {
+    FocusPolicy.Profile profile = currentProfile();
+    boolean afRegion = profile.afArea && region(CONTROL_MAX_REGIONS_AF) && can(CONTROL_AF_REGIONS);
+    boolean aeRegion =
+        profile.aeArea && region(CONTROL_MAX_REGIONS_AE) && can(CONTROL_AE_REGIONS) && !manual();
+    // A center-only AF trigger would not focus the point the user actually touched.
+    boolean trigger =
+        afRegion && profile.autofocus && can(CONTROL_AF_MODE) && can(CONTROL_AF_TRIGGER);
+    if (!afRegion && !aeRegion) {
       if (tipEnabled) say("Ống kính không hỗ trợ chạm lấy nét");
       return;
     }
@@ -2336,68 +2405,149 @@ public final class MainActivity extends Activity implements TextureView.SurfaceT
         h = Math.min(a.height(), (float) (a.width() / aspect(preview)));
     int cx = Math.round(a.exactCenterX() + (px - .5f) * w),
         cy = Math.round(a.exactCenterY() + (py - .5f) * h);
-    boolean near = nearLimit(lastStats);
-    boolean dim = FocusPolicy.dim(autoIso, autoTime) || mode == NIGHT;
-    Rect box = FocusPolicy.box(a, cx, cy, zoom >= 2.9f, near, dim);
-    point = new MeteringRectangle[] {new MeteringRectangle(box, 900)};
+    long now = SystemClock.elapsedRealtime();
+    boolean cancel = tapAf;
+    trace.focus(now, physicalId, profile, trigger);
+    focusSensor = a;
+    focusX = cx;
+    focusY = cy;
+    tappedProfile = profile;
+    retried = false;
+    exposurePoint = aeRegion ? regionAt(profile.meter(a, cx, cy)) : null;
+    point = afRegion ? regionAt(profile.focus(a, cx, cy, false)) : exposurePoint;
     zoomRow.cancel();
     guide.fx = x;
     guide.fy = y;
     guide.focusStarted = SystemClock.uptimeMillis();
     guide.focusColor = Glyph.LIME;
     guide.invalidate();
-    int token = ++focusSerial;
-    focusDeadline = 0;
-    triggerFrame = Long.MAX_VALUE;
     tapAf = trigger;
-    allowFocusRegion = movable;
+    allowFocusRegion = afRegion;
+    focusDeadline = trigger ? now + profile.budgetMs() : 0;
+    startFocus(cancel);
+  }
+
+  private MeteringRectangle[] regionAt(Rect rect) {
+    return new MeteringRectangle[] {new MeteringRectangle(rect, 900)};
+  }
+
+  void startFocus(boolean cancel) {
+    int token = ++focusSerial;
+    triggerFrame = Long.MAX_VALUE;
     try {
       if (!repeat()) throw new IllegalStateException("AF request");
       if (tapAf) {
         CaptureRequest.Builder b = previewRequest();
-        b.set(CONTROL_AF_TRIGGER, CONTROL_AF_TRIGGER_CANCEL);
-        session.capture(b.build(), null, ui);
+        // Switching continuous AF to AUTO already resets the first scan.
+        if (cancel) {
+          b.set(CONTROL_AF_TRIGGER, CONTROL_AF_TRIGGER_CANCEL);
+          session.capture(b.build(), null, ui);
+        }
         b.set(CONTROL_AF_TRIGGER, CONTROL_AF_TRIGGER_START);
-        focusDeadline = SystemClock.elapsedRealtime() + FocusPolicy.waitMs(zoom, near, dim);
         session.capture(
             b.build(),
             new CameraCaptureSession.CaptureCallback() {
               @Override
               public void onCaptureStarted(
-                  CameraCaptureSession s, CaptureRequest r, long timestamp, long number) {
-                if (s == session && token == focusSerial) triggerFrame = number;
+                  CameraCaptureSession s, CaptureRequest r, long timestamp, long frame) {
+                if (s == session && token == focusSerial) triggerFrame = frame;
+              }
+
+              @Override
+              public void onCaptureCompleted(
+                  CameraCaptureSession s, CaptureRequest r, TotalCaptureResult result) {
+                if (s != session || token != focusSerial) return;
+                long frame = result.getFrameNumber();
+                if (triggerFrame == Long.MAX_VALUE) triggerFrame = frame;
+                CaptureResult local =
+                    FocusPolicy.physical(
+                        result, result.get(CaptureResult.LOGICAL_MULTI_CAMERA_ACTIVE_PHYSICAL_ID));
+                focusResult(
+                    token,
+                    frame,
+                    result.get(CaptureResult.CONTROL_AF_STATE),
+                    Integer.valueOf(LENS_STATE_MOVING)
+                        .equals(FocusPolicy.read(local, result, CaptureResult.LENS_STATE)));
               }
 
               @Override
               public void onCaptureFailed(
                   CameraCaptureSession s, CaptureRequest r, CaptureFailure failure) {
-                if (s == session && token == focusSerial) focusDeadline = 0;
+                if (s == session && token == focusSerial && focusDeadline != 0)
+                  finishFocus("failed", false);
               }
             },
             ui);
-      } else if (tipEnabled && !movable)
-        say(aeRegion ? "Đã đo sáng tại điểm chạm" : "Ống kính lấy nét cố định");
+        ui.postDelayed(
+            () -> {
+              if (token == focusSerial && focusDeadline != 0) finishFocus("timeout", false);
+            },
+            Math.max(0, focusDeadline - SystemClock.elapsedRealtime()));
+      } else {
+        trace.endFocus(
+            SystemClock.elapsedRealtime(), allowFocusRegion ? "continuousRegion" : "meter");
+        if (tipEnabled && !allowFocusRegion) say("Đã đo sáng tại điểm chạm");
+      }
+      ui.postDelayed(
+          () -> {
+            if (token == focusSerial && !waiting) {
+              clearPoint("expired");
+              repeat();
+            }
+          },
+          3000);
     } catch (Exception e) {
-      focusDeadline = 0;
-      point = null;
-      tapAf = false;
-      guide.fx = -1;
-      guide.invalidate();
+      clearPoint("error");
       repeat();
+      resumePending("error");
       failure("Chưa lấy được nét", e);
     }
-    ui.postDelayed(
-        () -> {
-          if (token == focusSerial) {
-            focusDeadline = 0;
-            tapAf = false;
-            point = null;
-            guide.fx = -1;
-            guide.invalidate();
-            repeat();
-          }
-        },
-        3000);
+  }
+
+  void focusResult(int token, long frame, Integer state, boolean moving) {
+    if (token != focusSerial
+        || frame < triggerFrame
+        || focusDeadline == 0
+        || moving
+        || !FocusPolicy.locked(state)) return;
+    long now = SystemClock.elapsedRealtime();
+    if (state == CONTROL_AF_STATE_FOCUSED_LOCKED) {
+      finishFocus("locked", true);
+      return;
+    }
+    // At the near stop, a wider area tends to lock onto the background.
+    if (!retried
+        && allowFocusRegion
+        && tappedProfile.retry(focusDeadline - now)
+        && currentProfile().band != FocusPolicy.Band.NEAR) {
+      retried = true;
+      trace.retried(now);
+      point = regionAt(tappedProfile.focus(focusSensor, focusX, focusY, true));
+      startFocus(true);
+      return;
+    }
+    finishFocus("miss", false);
+  }
+
+  void finishFocus(String reason, boolean sharp) {
+    focusDeadline = 0;
+    trace.endFocus(SystemClock.elapsedRealtime(), reason);
+    guide.focusColor = sharp ? 0xff71e2a4 : Glyph.RED;
+    guide.invalidate();
+    if (!sharp) {
+      tapAf = false;
+      if (tipEnabled && !busy) {
+        FocusPolicy.Profile p = currentProfile();
+        say(
+            p.band == FocusPolicy.Band.NEAR
+                ? (p.lens == Optics.Lens.TELE
+                    ? "Lùi máy ra xa hoặc chuyển về 1×"
+                    : "Lùi máy ra xa một chút rồi chạm lấy nét")
+                : "Chưa khóa được nét · Chạm vào vùng có chi tiết");
+      }
+      if (pendingFocus < 0) repeat();
+    }
+    resumePending(reason);
   }
 
   @Override
@@ -2417,6 +2567,7 @@ public final class MainActivity extends Activity implements TextureView.SurfaceT
 
   void shoot() {
     if (!ready || busy || roll.viewer.shown()) return;
+    long pressed = SystemClock.elapsedRealtime();
     zoomRow.flush();
     zoomRow.cancel();
     if (!ready || busy) return;
@@ -2433,10 +2584,12 @@ public final class MainActivity extends Activity implements TextureView.SurfaceT
       return;
     }
     busy = true;
-    refresh();
     int ticket = ++captureIndex;
+    trace.begin(ticket, pressed, MODES[mode], zoom, delaySeconds());
+    if (point != null) trace.linkTap(ticket);
     roll.begin(ticket);
     countdown(ticket, delaySeconds());
+    refresh();
   }
 
   int delaySeconds() {
@@ -2453,11 +2606,123 @@ public final class MainActivity extends Activity implements TextureView.SurfaceT
     ui.postDelayed(() -> countdown(ticket, left - 1), 1000);
   }
 
+  void clearWait() {
+    if (focusTimeout != null) ui.removeCallbacks(focusTimeout);
+    focusTimeout = null;
+    pendingFocus = -1;
+    passiveWait = false;
+  }
+
   void afterFocus(int ticket) {
-    if (ticket != captureIndex || !ready || !busy) return;
-    if (focusDeadline > SystemClock.elapsedRealtime()) {
-      ui.postDelayed(() -> afterFocus(ticket), 24);
-    } else still(ticket);
+    if (ticket != captureIndex || !ready || !busy || waiting || pendingFocus >= 0) return;
+    long now = SystemClock.elapsedRealtime();
+    trace.phase(ticket, "readyMs", now);
+    trace.note(ticket, "previewPhysicalId", physicalId);
+    trace.note(ticket, "previewAfState", liveAf);
+    long remaining = focusDeadline - now;
+    if (focusDeadline != 0 && remaining <= 0 && tapAf) finishFocus("timeout", false);
+    if (remaining <= 0
+        && point == null
+        && vendor == null
+        && !manual()
+        && statsAt >= 0
+        && now - statsAt <= 160
+        && FocusPolicy.scanning(liveAf, focusMoving)) {
+      remaining = currentProfile().settleMs();
+      passiveWait = remaining > 0;
+    }
+    pendingFocus = ticket;
+    if (remaining <= 0) {
+      resumePending("immediate");
+      return;
+    }
+    trace.note(ticket, "waitLimitMs", remaining);
+    focusTimeout =
+        () -> {
+          if (pendingFocus != ticket) return;
+          if (tapAf && focusDeadline != 0) finishFocus("timeout", false);
+          else resumePending(passiveWait ? "settleLimit" : "timeout");
+        };
+    ui.postDelayed(focusTimeout, remaining);
+  }
+
+  void resumePending(String reason) {
+    int ticket = pendingFocus;
+    if (ticket < 0) return;
+    clearWait();
+    if (ticket != captureIndex || waiting || !busy || !ready) return;
+    trace.note(ticket, "gate", reason);
+    trace.phase(ticket, "gateMs", SystemClock.elapsedRealtime());
+    still(ticket);
+  }
+
+  private CaptureRequest.Builder newStill() throws CameraAccessException {
+    CaptureRequest.Builder b = device.createCaptureRequest(CameraDevice.TEMPLATE_STILL_CAPTURE);
+    b.addTarget(reader.getSurface());
+    return b;
+  }
+
+  // Warm only the template and the output target. Controls are sampled at shutter time.
+  void prepareStill() {
+    int generation = sequence;
+    ui.postDelayed(
+        () -> {
+          if (generation != sequence
+              || !ready
+              || busy
+              || recording
+              || session == null
+              || reader == null
+              || vendor != null
+              || dng()
+              || mode == VIDEO
+              || zoomRow.moving()
+              || warmStill != null) return;
+          try {
+            warmStill = newStill();
+          } catch (CameraAccessException | RuntimeException ignored) {
+          }
+        },
+        180);
+  }
+
+  boolean allowZsl(long now) {
+    return !zslDisabled
+        && vendor == null
+        && !highRes
+        && adapt != Optics.Light.NIGHT
+        && !torch
+        && point == null
+        && !dng()
+        && delaySeconds() == 0
+        && (mode == PHOTO || mode == GR || mode == XPAN || mode == PEOPLE)
+        && sceneStable.eligible(now)
+        && can(CaptureRequest.CONTROL_ENABLE_ZSL);
+  }
+
+  void submitStill(
+      int ticket, CaptureRequest.Builder b, CameraCaptureSession.CaptureCallback callback)
+      throws CameraAccessException {
+    boolean requestZsl = allowZsl(SystemClock.elapsedRealtime());
+    sceneStable.reset();
+    trace.note(ticket, "zslRequested", requestZsl);
+    if (requestZsl) {
+      boolean set = false;
+      try {
+        b.set(CaptureRequest.CONTROL_ENABLE_ZSL, true);
+        set = true;
+        trace.phase(ticket, "submittedMs", SystemClock.elapsedRealtime());
+        session.capture(b.build(), callback, ui);
+        return;
+      } catch (IllegalArgumentException | UnsupportedOperationException rejected) {
+        // The session did not accept this request. Retry only a synchronous rejection.
+        zslDisabled = true;
+        trace.note(ticket, "zslRejected", true);
+        if (set) b.set(CaptureRequest.CONTROL_ENABLE_ZSL, null);
+      }
+    }
+    trace.phase(ticket, "submittedMs", SystemClock.elapsedRealtime());
+    session.capture(b.build(), callback, ui);
   }
 
   void still(int ticket) {
@@ -2466,12 +2731,14 @@ public final class MainActivity extends Activity implements TextureView.SurfaceT
       final Shot.Request metadata = canColor() ? new Shot.Request(this) : null;
       request = metadata;
       banner("Đang chụp…");
-      CaptureRequest.Builder b = device.createCaptureRequest(CameraDevice.TEMPLATE_STILL_CAPTURE);
-      b.addTarget(reader.getSurface());
+      trace.note(ticket, "warm", warmStill != null);
+      CaptureRequest.Builder b = warmStill == null ? newStill() : warmStill;
+      warmStill = null;
       if (vendor != null) {
         b.set(JPEG_ORIENTATION, shotRotation);
         b.set(JPEG_QUALITY, (byte) 97);
         waiting = true;
+        trace.phase(ticket, "submittedMs", SystemClock.elapsedRealtime());
         vendor.session.capture(
             b.build(),
             getMainExecutor(),
@@ -2479,7 +2746,8 @@ public final class MainActivity extends Activity implements TextureView.SurfaceT
               @Override
               public void onCaptureStarted(
                   CameraExtensionSession s, CaptureRequest r, long timestamp) {
-                layout.exposureStarted(ticket);
+                trace.started(ticket, SystemClock.elapsedRealtime(), timestamp, false);
+                if (ticket == captureIndex) layout.exposureStarted(ticket);
               }
 
               @Override
@@ -2506,19 +2774,40 @@ public final class MainActivity extends Activity implements TextureView.SurfaceT
         b.set(JPEG_ORIENTATION, shotRotation);
         b.set(JPEG_QUALITY, (byte) 97);
       }
-      session.capture(
-          b.build(),
+      final boolean realtime =
+          Integer.valueOf(SENSOR_INFO_TIMESTAMP_SOURCE_REALTIME)
+              .equals(cc.get(CameraCharacteristics.SENSOR_INFO_TIMESTAMP_SOURCE));
+      submitStill(
+          ticket,
+          b,
           new CameraCaptureSession.CaptureCallback() {
             @Override
             public void onCaptureStarted(
                 CameraCaptureSession s, CaptureRequest r, long timestamp, long number) {
-              layout.exposureStarted(ticket);
+              trace.started(ticket, SystemClock.elapsedRealtime(), timestamp, realtime);
+              if (ticket == captureIndex) layout.exposureStarted(ticket);
             }
 
             @Override
             public void onCaptureCompleted(
                 CameraCaptureSession s, CaptureRequest req, TotalCaptureResult r) {
               if (metadata != null) metadata.result.complete(r);
+              String active = r.get(CaptureResult.LOGICAL_MULTI_CAMERA_ACTIVE_PHYSICAL_ID);
+              CaptureResult local = FocusPolicy.physical(r, active);
+              trace.note(ticket, "physicalId", active);
+              trace.note(ticket, "afState", r.get(CaptureResult.CONTROL_AF_STATE));
+              trace.note(
+                  ticket,
+                  "focusDiopters",
+                  FocusPolicy.read(local, r, CaptureResult.LENS_FOCUS_DISTANCE));
+              trace.note(ticket, "lensState", FocusPolicy.read(local, r, CaptureResult.LENS_STATE));
+              trace.note(
+                  ticket, "iso", FocusPolicy.read(local, r, CaptureResult.SENSOR_SENSITIVITY));
+              trace.note(
+                  ticket,
+                  "exposureNs",
+                  FocusPolicy.read(local, r, CaptureResult.SENSOR_EXPOSURE_TIME));
+              trace.note(ticket, "zslReported", r.get(CaptureResult.CONTROL_ENABLE_ZSL));
               if (captureIndex != ticket) return;
               if (dng()) {
                 rawResult = r;
@@ -2529,11 +2818,12 @@ public final class MainActivity extends Activity implements TextureView.SurfaceT
             @Override
             public void onCaptureFailed(
                 CameraCaptureSession s, CaptureRequest req, CaptureFailure error) {
+              if (Boolean.TRUE.equals(req.get(CaptureRequest.CONTROL_ENABLE_ZSL)))
+                zslDisabled = true;
               if (ticket == captureIndex && (waiting || dng()))
                 photoError("Máy từ chối chụp", new IOException("capture " + error.getReason()));
             }
-          },
-          ui);
+          });
       ui.postDelayed(
           () -> {
             if (ticket == captureIndex && waiting)
@@ -2555,6 +2845,7 @@ public final class MainActivity extends Activity implements TextureView.SurfaceT
   void queuedJpeg() {
     pendingJpegs++;
     busy = false;
+    prepareStill();
     roll.syncButton();
     banner("");
     refresh();
@@ -2566,6 +2857,7 @@ public final class MainActivity extends Activity implements TextureView.SurfaceT
   }
 
   void remember(int ticket, MediaFiles f) {
+    trace.phase(ticket, "savedMs", SystemClock.elapsedRealtime());
     if (ticket >= latestMediaTicket) {
       latestMediaTicket = ticket;
       last = f;
@@ -2574,6 +2866,7 @@ public final class MainActivity extends Activity implements TextureView.SurfaceT
   }
 
   void photoError(String msg, Exception e) {
+    trace.note(captureIndex, "error", msg);
     roll.fail(captureIndex, msg);
     waiting = false;
     stopVendor();
@@ -2584,11 +2877,20 @@ public final class MainActivity extends Activity implements TextureView.SurfaceT
     configure();
   }
 
+  void restoreContinuousFocus() {
+    if (point == null) return;
+    clearPoint("captured");
+    clearObservation();
+    repeat();
+  }
+
   void image(ImageReader r) {
     Image image = null;
     try {
       image = r.acquireNextImage();
-      if (image == null || !waiting) return;
+      if (image == null || !waiting || r != reader) return;
+      trace.phase(captureIndex, "imageReadyMs", SystemClock.elapsedRealtime());
+      restoreContinuousFocus();
       if (dng()) {
         if (rawImage != null) rawImage.close();
         rawImage = image;
@@ -2657,6 +2959,7 @@ public final class MainActivity extends Activity implements TextureView.SurfaceT
                     roll.fail(ticket, "Không lưu được ảnh");
                     if (background) {
                       finishJpeg();
+                      trace.note(ticket, "error", "Không lưu được ảnh");
                       failure("Không lưu được ảnh", e);
                     } else if (ticket == captureIndex) photoError("Không lưu được ảnh", e);
                   });
@@ -2764,6 +3067,7 @@ public final class MainActivity extends Activity implements TextureView.SurfaceT
     event(text + " · " + f.filename);
     if (ticket != captureIndex) return;
     busy = false;
+    prepareStill();
     banner("");
     refresh();
     say("Đã lưu  ·  " + text);

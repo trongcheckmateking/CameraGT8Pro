@@ -131,7 +131,7 @@ final class Clarity {
       }
       int w = bmp.getWidth(), h = bmp.getHeight();
       FilmCube render = engine == Engine.GT ? null : FilmCube.render(engine);
-      FilmCube cube = colored ? new FilmCube(look.recipe) : null;
+      FilmCube cube = colored ? FilmCube.forRecipe(look.recipe) : null;
       int[] block = new int[w * 64], map = Tone.offsets(strength);
       int[] strip = spatial ? new int[w * 66] : null, carry = spatial ? new int[w] : null;
       for (int y = 0; y < h; y += 64) {

@@ -1,8 +1,14 @@
 # CameraGT8Pro
 
-**Nét GT Lab 0.12.0** là ứng dụng Camera2 thử nghiệm cho realme GT 8 Pro nội địa (RMX5200). Bản Android và bản mô phỏng web dùng chung 25 công thức màu sRGB. Mọi xử lý ảnh diễn ra trên thiết bị. Không cần root hay thay ROM.
+**Nét GT Lab 0.13.0** là ứng dụng Camera2 thử nghiệm cho realme GT 8 Pro nội địa (RMX5200). Bản Android và bản mô phỏng web dùng chung 25 công thức màu sRGB. Mọi xử lý ảnh diễn ra trên thiết bị. Không cần root hay thay ROM.
 
 [Rà soát chức năng APK 0.11.0](docs/audit-0.11.md) · [Cách đo chuyển ống kính trên máy](docs/zoom.md)
+
+## Lấy nét và chụp nhanh trên Android 0.13.0
+
+- Khi có mã ống kính đang hoạt động, app dùng giới hạn nét của chính ống đó. Trên RMX5200 đã kiểm tra thông số, camera siêu rộng và camera trước chỉ đo sáng tại điểm chạm. Camera chính và tele có thể lấy nét tại điểm chạm.
+- Khi chạm rồi bấm chụp, app gửi lệnh chụp ngay khi nhận được xác nhận khóa nét hợp lệ hoặc khi hết thời gian chờ. Sau khi nhận ảnh, app trả camera về chế độ lấy nét liên tục nếu ống kính hỗ trợ.
+- [Cách thử lấy nét gần, xa và đọc thời gian chụp](docs/focus.md). Xuất một báo cáo Camera2 để xem cả zoom, lấy nét và tốc độ chụp.
 
 ## Chụp và xem ảnh trên Android
 

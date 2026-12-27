@@ -14,8 +14,22 @@ final class FilmCube {
     }
   }
 
+  // The finished lattice is read-only. Publish a single immutable value per cache,
+  // so preview and JPEG workers never observe the other worker's key with stale pixels.
+  private static volatile FilmCube rendered, graded;
+  private final Engine engine;
+  private final double[] key;
+
   static FilmCube render(Engine engine) {
-    return new FilmCube(null, engine);
+    FilmCube hit = rendered;
+    if (hit != null && hit.engine == engine) return hit;
+    return rendered = new FilmCube(null, engine);
+  }
+
+  static FilmCube forRecipe(double[] recipe) {
+    FilmCube hit = graded;
+    if (hit != null && java.util.Arrays.equals(hit.key, recipe)) return hit;
+    return graded = new FilmCube(recipe, null);
   }
 
   FilmCube(double[] recipe) {
@@ -23,12 +37,14 @@ final class FilmCube {
   }
 
   private FilmCube(double[] recipe, Engine engine) {
+    this.engine = engine;
+    key = recipe == null ? null : recipe.clone();
     int index = 0;
     for (int b = 0; b < N; b++)
       for (int g = 0; g < N; g++)
         for (int r = 0; r < N; r++) {
           if (engine != null) engine.node(data, index, r / (N - 1.), g / (N - 1.), b / (N - 1.));
-          else node(data, recipe, index, r / (N - 1.), g / (N - 1.), b / (N - 1.));
+          else node(data, key, index, r / (N - 1.), g / (N - 1.), b / (N - 1.));
           index += 3;
         }
   }

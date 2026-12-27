@@ -304,7 +304,7 @@ public class CameraTest {
     assertTrue(
         new android.media.ExifInterface(new ByteArrayInputStream(engineBytes))
             .getAttribute("Software")
-            .contains("0.12.0 H"));
+            .contains("0.13.0 H"));
     MediaFiles report = MediaFiles.save(a, "json", out -> out.write("{}".getBytes()));
     assertEquals("{}", results.get(report.uri).toString());
     int n = results.size();
@@ -358,6 +358,7 @@ public class CameraTest {
           CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE,
           CaptureRequest.CONTROL_AF_MODE,
           CaptureRequest.CONTROL_AF_TRIGGER,
+          CaptureRequest.CONTROL_ENABLE_ZSL,
           CaptureRequest.CONTROL_AF_REGIONS,
           CaptureRequest.CONTROL_AE_REGIONS,
           new CaptureRequest.Key<Integer>("android.control.zoomMethod", Integer.TYPE),
@@ -1273,15 +1274,25 @@ public class CameraTest {
     menus.close();
   }
 
+  private FocusPolicy.Profile afProfile(boolean tele, boolean near, boolean dim) {
+    return new FocusPolicy.Profile(
+        tele ? Optics.Lens.TELE : Optics.Lens.MAIN,
+        near ? FocusPolicy.Band.NEAR : FocusPolicy.Band.NORMAL,
+        dim,
+        true,
+        true,
+        true);
+  }
+
   @Test
   public void focusDistanceAndWindows() {
     Rect sensor = new Rect(8, 12, 4008, 3012);
     for (int x : new int[] {8, 2000, 4008})
       for (int y : new int[] {12, 1500, 3012}) {
-        Rect close = FocusPolicy.box(sensor, x, y, false, true, false);
-        Rect tele = FocusPolicy.box(sensor, x, y, true, false, false);
-        Rect bright = FocusPolicy.box(sensor, x, y, false, false, false);
-        Rect night = FocusPolicy.box(sensor, x, y, true, true, true);
+        Rect close = afProfile(false, true, false).focus(sensor, x, y, false);
+        Rect tele = afProfile(true, false, false).focus(sensor, x, y, false);
+        Rect bright = afProfile(false, false, false).focus(sensor, x, y, false);
+        Rect night = afProfile(true, true, true).focus(sensor, x, y, false);
         assertTrue(
             sensor.contains(night)
                 && sensor.contains(close)
@@ -1296,8 +1307,8 @@ public class CameraTest {
     assertFalse(FocusPolicy.close(0f, 0f));
     assertFalse(FocusPolicy.close(Float.NaN, 2f));
     assertTrue(FocusPolicy.close(8.5f, 10f));
-    assertEquals(360, FocusPolicy.waitMs(1, false, false));
-    assertEquals(720, FocusPolicy.waitMs(3, true, true));
+    assertEquals(360, afProfile(false, false, false).budgetMs());
+    assertEquals(720, afProfile(true, true, true).budgetMs());
   }
 
   @Test
@@ -2021,5 +2032,355 @@ public class CameraTest {
     galleryWait(() -> roll.latest().loaded > 0);
     assertEquals(900, roll.latest().preview.getWidth());
     assertSame(roll.latest(), roll.viewer.current);
+  }
+
+  private void afSetup() throws Exception {
+    setupCamera();
+    ShadowCameraCharacteristics c = org.robolectric.shadow.api.Shadow.extract(a.cc);
+    c.set(
+        CONTROL_AF_AVAILABLE_MODES,
+        new int[] {CONTROL_AF_MODE_AUTO, CONTROL_AF_MODE_CONTINUOUS_PICTURE});
+    c.set(CONTROL_MAX_REGIONS_AF, 1);
+    c.set(CONTROL_MAX_REGIONS_AE, 1);
+    c.set(SENSOR_INFO_ACTIVE_ARRAY_SIZE, new Rect(0, 0, 4000, 3000));
+    c.set(LENS_INFO_MINIMUM_FOCUS_DISTANCE, 6.6667f);
+    a.modules.put("2", module(5, 6.6667f, 8.192f));
+    a.modules.put("3", module(2.31f, 0, 5.0135f));
+    a.modules.put("4", module(15.38f, 4, 8.192f));
+    render("af13");
+  }
+
+  private CameraCharacteristics module(float focal, float min, float width) {
+    CameraCharacteristics info = ShadowCameraCharacteristics.newCameraCharacteristics();
+    ShadowCameraCharacteristics c = org.robolectric.shadow.api.Shadow.extract(info);
+    c.set(LENS_FACING, LENS_FACING_BACK);
+    c.set(SENSOR_INFO_PHYSICAL_SIZE, new SizeF(width, width * .75f));
+    c.set(LENS_INFO_AVAILABLE_FOCAL_LENGTHS, new float[] {focal});
+    c.set(LENS_INFO_MINIMUM_FOCUS_DISTANCE, min);
+    c.set(CONTROL_MAX_REGIONS_AF, min > 0 ? 1 : 0);
+    c.set(CONTROL_MAX_REGIONS_AE, 1);
+    return info;
+  }
+
+  @Test
+  public void focusUsesActiveModuleAtSameZoom() throws Exception {
+    afSetup();
+    a.setZoom(3);
+    a.physicalId = "2";
+    a.lensPosition = 3.8f;
+    assertEquals(Optics.Lens.MAIN, a.currentProfile().lens);
+    assertEquals(FocusPolicy.Band.NORMAL, a.currentProfile().band);
+    a.physicalId = "4";
+    assertEquals(Optics.Lens.TELE, a.currentProfile().lens);
+    assertEquals(FocusPolicy.Band.NEAR, a.currentProfile().band);
+    a.lensPosition = .02f;
+    assertEquals(FocusPolicy.Band.FAR, a.currentProfile().band);
+    a.lensPosition = Float.NaN;
+    assertEquals(FocusPolicy.Band.UNKNOWN, a.currentProfile().band);
+    a.setZoom(.67f);
+    assertNull(a.physicalId);
+    assertEquals(FocusPolicy.Band.FIXED, a.currentProfile().band);
+    a.physicalId = "3";
+    a.focus(120, 240);
+    assertFalse(a.tapAf);
+    assertFalse(a.allowFocusRegion);
+    assertNotNull(a.exposurePoint);
+    assertEquals(0, a.focusDeadline);
+    a.liveAf = CONTROL_AF_STATE_ACTIVE_SCAN;
+    a.statsAt = SystemClock.elapsedRealtime();
+    a.shoot();
+    assertTrue(a.waiting);
+    a.closeDevice();
+  }
+
+  @Test
+  public void focusCallbackResumesOnceAndRejectsStaleLocks() throws Exception {
+    afSetup();
+    a.physicalId = "2";
+    a.focus(100, 200);
+    assertTrue(a.point[0].getRect().width() < a.exposurePoint[0].getRect().width());
+    int token = a.focusSerial;
+    a.triggerFrame = 55;
+    a.shoot();
+    assertFalse(a.waiting);
+    int ticket = a.captureIndex;
+    a.focusResult(token - 1, 56, CONTROL_AF_STATE_FOCUSED_LOCKED, false);
+    a.focusResult(token, 54, CONTROL_AF_STATE_FOCUSED_LOCKED, false);
+    a.focusResult(token, 57, CONTROL_AF_STATE_FOCUSED_LOCKED, true);
+    assertFalse(a.waiting);
+    assertEquals(ticket, a.pendingFocus);
+    a.focusResult(token, 58, CONTROL_AF_STATE_FOCUSED_LOCKED, false);
+    assertTrue(a.waiting);
+    assertEquals(-1, a.pendingFocus);
+    a.focusResult(token, 59, CONTROL_AF_STATE_NOT_FOCUSED_LOCKED, false);
+    ShadowLooper.idleMainLooper(850, java.util.concurrent.TimeUnit.MILLISECONDS);
+    assertEquals(ticket, a.captureIndex);
+    assertTrue(a.tapAf);
+    assertFalse(a.retried);
+    assertEquals(
+        "locked",
+        new org.json.JSONObject(a.trace.snapshot())
+            .getJSONArray("captureTiming")
+            .getJSONObject(0)
+            .getString("gate"));
+    a.closeDevice();
+  }
+
+  @Test
+  public void focusRetryIsBoundedAndPreservesMetering() throws Exception {
+    afSetup();
+    a.physicalId = "4";
+    a.lensPosition = .01f;
+    a.focus(150, 260);
+    int token = a.focusSerial;
+    a.triggerFrame = 1;
+    long end = a.focusDeadline;
+    int width = a.point[0].getRect().width();
+    Rect metering = a.exposurePoint[0].getRect();
+    a.shoot();
+    a.focusResult(token, 2, CONTROL_AF_STATE_NOT_FOCUSED_LOCKED, false);
+    assertTrue(a.retried);
+    assertTrue(a.point[0].getRect().width() > width);
+    assertEquals(metering, a.exposurePoint[0].getRect());
+    assertTrue(a.focusSerial > token);
+    assertEquals(end, a.focusDeadline);
+    assertFalse(a.waiting);
+    a.triggerFrame = 5;
+    int second = a.focusSerial;
+    a.focusResult(second, 6, CONTROL_AF_STATE_NOT_FOCUSED_LOCKED, false);
+    assertEquals(second, a.focusSerial);
+    assertTrue(a.waiting);
+    assertFalse(a.tapAf);
+    a.closeDevice();
+  }
+
+  @Test
+  public void focusNearStopDoesNotGrabBackgroundOrSkipTimer() throws Exception {
+    afSetup();
+    a.physicalId = "4";
+    a.lensPosition = 3.95f;
+    a.focus(150, 230);
+    a.triggerFrame = 1;
+    a.timerSeconds = 2;
+    a.shoot();
+    a.focusResult(a.focusSerial, 2, CONTROL_AF_STATE_NOT_FOCUSED_LOCKED, false);
+    assertFalse(a.retried);
+    assertFalse(a.tapAf);
+    assertFalse(a.waiting);
+    ShadowLooper.idleMainLooper(1800, java.util.concurrent.TimeUnit.MILLISECONDS);
+    assertFalse(a.waiting);
+    ShadowLooper.idleMainLooper(240, java.util.concurrent.TimeUnit.MILLISECONDS);
+    assertTrue(a.waiting);
+    a.closeDevice();
+  }
+
+  @Test
+  public void focusPassiveWaitAndSessionCancellation() throws Exception {
+    afSetup();
+    a.physicalId = "4";
+    a.liveAf = CONTROL_AF_STATE_PASSIVE_SCAN;
+    a.statsAt = SystemClock.elapsedRealtime();
+    a.shoot();
+    assertTrue(a.passiveWait);
+    ShadowLooper.idleMainLooper(50, java.util.concurrent.TimeUnit.MILLISECONDS);
+    assertFalse(a.waiting);
+    a.closeDevice();
+    ShadowLooper.idleMainLooper(800, java.util.concurrent.TimeUnit.MILLISECONDS);
+    assertFalse(a.waiting);
+    assertNull(a.warmStill);
+    assertEquals(-1, a.pendingFocus);
+  }
+
+  @Test
+  public void focusStillTemplateIsSingleUseAndZslGated() throws Exception {
+    setupCamera();
+    ShadowLooper.idleMainLooper(650, java.util.concurrent.TimeUnit.MILLISECONDS);
+    assertNotNull(a.warmStill);
+    long now = SystemClock.elapsedRealtime();
+    assertFalse(a.allowZsl(now));
+    for (int i = 12; i >= 0; i--) a.sceneStable.observe(now - i * 50, true);
+    assertTrue(a.allowZsl(now));
+    assertFalse(a.allowZsl(now + 150));
+    a.timerSeconds = 2;
+    assertFalse(a.allowZsl(now));
+    a.timerSeconds = 0;
+    a.mode = MainActivity.NIGHT;
+    assertFalse(a.allowZsl(now));
+    a.mode = MainActivity.PHOTO;
+    a.torch = true;
+    assertFalse(a.allowZsl(now));
+    a.torch = false;
+    a.setZoom(2);
+    assertFalse(a.allowZsl(now));
+    a.shoot();
+    assertTrue(a.waiting);
+    assertNull(a.warmStill);
+    assertTrue(
+        new org.json.JSONObject(a.trace.snapshot())
+            .getJSONArray("captureTiming")
+            .getJSONObject(0)
+            .getBoolean("warm"));
+    a.closeDevice();
+  }
+
+  @Test
+  public void focusTimingExportIsBoundedAndCopied() throws Exception {
+    setupCamera();
+    CaptureTrace t = new CaptureTrace();
+    for (int i = 0; i < 20; i++) {
+      t.begin(i, 1000, "Ảnh", 3, 0);
+      t.focus(1000, "4", afProfile(true, false, false), true);
+      t.endFocus(1050, "locked");
+    }
+    t.started(19, 1075, 997000000L, true);
+    t.started(18, 1076, 997000000L, false);
+    java.util.Map<String, Object> snap = t.snapshot();
+    t.phase(19, "savedMs", 1100);
+    String data =
+        Probe.read(
+            a.cm,
+            "preview",
+            "event",
+            new java.util.HashMap<>(),
+            "timing",
+            "zoom",
+            new java.util.ArrayList<>(),
+            snap);
+    org.json.JSONObject root = new org.json.JSONObject(data);
+    org.json.JSONArray shots = root.getJSONArray("captureTiming");
+    assertEquals(16, shots.length());
+    assertEquals(16, root.getJSONArray("focusTiming").length());
+    assertEquals(50, root.getJSONArray("focusTiming").getJSONObject(15).getLong("endMs"));
+    assertEquals(-3, shots.getJSONObject(15).getLong("sensorStartMs"));
+    assertFalse(shots.getJSONObject(14).has("sensorStartMs"));
+    assertFalse(shots.getJSONObject(15).has("savedMs"));
+    assertEquals(75, shots.getJSONObject(15).getLong("startCallbackMs"));
+    a.closeDevice();
+  }
+
+  @Test
+  public void focusFilmCacheIsIsolatedByRecipe() throws Exception {
+    profile();
+    double[] recipe = a.library.get(6, 85, 6, 10).recipe.clone();
+    FilmCube original = FilmCube.forRecipe(recipe);
+    assertSame(original, FilmCube.forRecipe(recipe.clone()));
+    assertArrayEquals(new FilmCube(recipe).data, original.data);
+    recipe[0] += .1;
+    assertNotSame(original, FilmCube.forRecipe(recipe));
+    assertSame(FilmCube.render(Engine.V), FilmCube.render(Engine.V));
+    assertNotSame(FilmCube.render(Engine.L), FilmCube.render(Engine.V));
+  }
+
+  @Test
+  public void focusPhysicalMotorGatesShotAndProtectsDetail() throws Exception {
+    afSetup();
+    a.setZoom(3);
+    TotalCaptureResult tele =
+        TotalCaptureResultBuilder.newBuilder()
+            .set(CaptureResult.LENS_STATE, LENS_STATE_MOVING)
+            .set(CaptureResult.LENS_FOCUS_DISTANCE, 3.92f)
+            .set(CaptureResult.SENSOR_EXPOSURE_TIME, 34000000L)
+            .set(CaptureResult.SENSOR_SENSITIVITY, 1250)
+            .build();
+    TotalCaptureResult result =
+        TotalCaptureResultBuilder.newBuilder()
+            .set(CaptureResult.LOGICAL_MULTI_CAMERA_ACTIVE_PHYSICAL_ID, "4")
+            .set(CaptureResult.CONTROL_ZOOM_RATIO, 3f)
+            .set(CaptureResult.LENS_STATE, LENS_STATE_STATIONARY)
+            .set(CaptureResult.LENS_FOCUS_DISTANCE, .3f)
+            .set(CaptureResult.CONTROL_AF_STATE, CONTROL_AF_STATE_PASSIVE_FOCUSED)
+            .set(CaptureResult.SENSOR_SENSITIVITY, 80)
+            .addPhysicalCameraResult("4", tele)
+            .build();
+    a.stats.onCaptureCompleted(a.session, a.previewRequest().build(), result);
+    assertTrue(a.focusMoving);
+    assertEquals(1250, a.autoIso);
+    assertEquals(FocusPolicy.Band.NEAR, a.currentProfile().band);
+    assertTrue(a.currentProfile().dim);
+    Shot.Request captured = new Shot.Request(a);
+    captured.result.complete(result);
+    Shot shot = captured.resolve();
+    assertEquals(Optics.Lens.TELE, shot.lens);
+    assertTrue(shot.uncertain);
+    assertEquals(1250, shot.iso);
+    assertEquals(34000000L, shot.exposure);
+    a.shoot();
+    assertTrue(a.passiveWait);
+    TotalCaptureResult settled =
+        TotalCaptureResultBuilder.newBuilder()
+            .set(CaptureResult.LOGICAL_MULTI_CAMERA_ACTIVE_PHYSICAL_ID, "4")
+            .set(CaptureResult.CONTROL_ZOOM_RATIO, 3f)
+            .set(CaptureResult.LENS_STATE, LENS_STATE_STATIONARY)
+            .set(CaptureResult.CONTROL_AF_STATE, CONTROL_AF_STATE_PASSIVE_FOCUSED)
+            .build();
+    a.stats.onCaptureCompleted(a.session, a.previewRequest().build(), settled);
+    assertTrue(a.waiting);
+    assertFalse(a.passiveWait);
+    a.closeDevice();
+  }
+
+  @Test
+  public void focusRestoreAfterImageAndIgnoreOldScan() throws Exception {
+    afSetup();
+    a.focus(100, 140);
+    int token = a.focusSerial;
+    a.triggerFrame = 3;
+    a.shoot();
+    a.focusResult(token, 4, CONTROL_AF_STATE_FOCUSED_LOCKED, false);
+    assertTrue(a.waiting);
+    assertTrue(a.tapAf);
+    a.restoreContinuousFocus();
+    assertNull(a.point);
+    assertNull(a.exposurePoint);
+    assertFalse(a.tapAf);
+    assertEquals(
+        Integer.valueOf(CONTROL_AF_MODE_CONTINUOUS_PICTURE),
+        a.previewRequest().get(CaptureRequest.CONTROL_AF_MODE));
+    a.focusResult(token, 5, CONTROL_AF_STATE_NOT_FOCUSED_LOCKED, false);
+    assertFalse(a.retried);
+    assertEquals(
+        1,
+        new org.json.JSONObject(a.trace.snapshot())
+            .getJSONArray("captureTiming")
+            .getJSONObject(0)
+            .getInt("tapId"));
+    a.closeDevice();
+  }
+
+  @Implements(
+      className = "android.hardware.camera2.impl.CameraCaptureSessionImpl",
+      isInAndroidSdk = false)
+  public static class RejectZsl extends ShadowCameraCaptureSessionImpl {
+    int rejected, accepted;
+
+    @Implementation
+    @Override
+    protected int capture(
+        CaptureRequest r, CameraCaptureSession.CaptureCallback callback, Handler h)
+        throws CameraAccessException {
+      if (Boolean.TRUE.equals(r.get(CaptureRequest.CONTROL_ENABLE_ZSL))) {
+        rejected++;
+        throw new IllegalArgumentException("ZSL unsupported on this stream");
+      }
+      accepted++;
+      return super.capture(r, callback, h);
+    }
+  }
+
+  @Test
+  @org.robolectric.annotation.Config(shadows = {RejectZsl.class})
+  public void focusRejectZslFallbackSubmitsExactlyOnce() throws Exception {
+    setupCamera();
+    RejectZsl session = org.robolectric.shadow.api.Shadow.extract(a.session);
+    ShadowLooper.idleMainLooper(650, java.util.concurrent.TimeUnit.MILLISECONDS);
+    long now = SystemClock.elapsedRealtime();
+    for (int i = 12; i >= 0; i--) a.sceneStable.observe(now - i * 50, true);
+    assertTrue(a.allowZsl(now));
+    a.shoot();
+    assertTrue(a.waiting);
+    assertTrue(a.zslDisabled);
+    assertEquals(1, session.rejected);
+    assertEquals(1, session.accepted);
+    a.closeDevice();
   }
 }

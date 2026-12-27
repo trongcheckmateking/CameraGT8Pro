@@ -122,7 +122,7 @@ final class FilmPreview {
     static BitmapShader build(Look style, Engine engine) {
       int n = FilmCube.N;
       int[] pixels = new int[n * n * n];
-      char[] t = (style == null ? FilmCube.render(engine) : new FilmCube(style.recipe)).data;
+      char[] t = (style == null ? FilmCube.render(engine) : FilmCube.forRecipe(style.recipe)).data;
       int k = 0;
       for (int z = 0; z < n; z++)
         for (int y = 0; y < n; y++)

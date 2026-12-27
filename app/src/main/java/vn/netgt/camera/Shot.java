@@ -189,11 +189,19 @@ final class Shot {
       }
     }
 
+    private static boolean unstable(CaptureResult r) {
+      return r != null
+          && (FocusPolicy.uncertain(r.get(CaptureResult.CONTROL_AF_STATE))
+              || Integer.valueOf(CaptureResult.LENS_STATE_MOVING)
+                  .equals(r.get(CaptureResult.LENS_STATE)));
+    }
+
     private Shot read(CaptureResult r) {
       String active =
           r == null ? null : r.get(CaptureResult.LOGICAL_MULTI_CAMERA_ACTIVE_PHYSICAL_ID);
-      Integer iso = r == null ? null : r.get(CaptureResult.SENSOR_SENSITIVITY);
-      Long t = r == null ? null : r.get(CaptureResult.SENSOR_EXPOSURE_TIME);
+      CaptureResult local = FocusPolicy.physical(r, active);
+      Integer iso = FocusPolicy.read(local, r, CaptureResult.SENSOR_SENSITIVITY);
+      Long t = FocusPolicy.read(local, r, CaptureResult.SENSOR_EXPOSURE_TIME);
       Float f = r == null ? null : r.get(CaptureResult.LENS_FOCAL_LENGTH);
       CameraCharacteristics physical = active == null ? null : modules.get(active);
       if (physical == null && main.getPhysicalCameraIds().isEmpty()) {
@@ -203,22 +211,8 @@ final class Shot {
       float equiv = focal(physical, null);
       if (equiv <= 0) equiv = focal(physical, f);
       boolean identified = equiv > 0;
-      if (physical != null && r instanceof TotalCaptureResult && active != null) {
-        // Logical-camera exposure metadata may differ from the active module.
-        CaptureResult local = ((TotalCaptureResult) r).getPhysicalCameraTotalResults().get(active);
-        if (local != null) {
-          Integer localIso = local.get(CaptureResult.SENSOR_SENSITIVITY);
-          Long localTime = local.get(CaptureResult.SENSOR_EXPOSURE_TIME);
-          if (localIso != null) iso = localIso;
-          if (localTime != null) t = localTime;
-        }
-      }
-      Integer af = r == null ? null : r.get(CaptureResult.CONTROL_AF_STATE);
-      boolean uncertain =
-          af != null
-              && (af == CaptureResult.CONTROL_AF_STATE_NOT_FOCUSED_LOCKED
-                  || af == CaptureResult.CONTROL_AF_STATE_PASSIVE_UNFOCUSED
-                  || af == CaptureResult.CONTROL_AF_STATE_ACTIVE_SCAN);
+      // Either stream can report motion while the other has already declared a lock.
+      boolean uncertain = unstable(r) || unstable(local);
       return new Shot(
           lens(Probe.back(main), equiv, zoom),
           light,
