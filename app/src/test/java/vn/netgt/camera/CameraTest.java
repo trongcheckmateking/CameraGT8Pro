@@ -241,7 +241,17 @@ public class CameraTest {
     assertArrayEquals(jpeg, results.get(untouched.file.uri).toByteArray());
     Shot day =
         new Shot(
-            Optics.Lens.MAIN, Optics.Light.DAY, false, false, false, true, 50, 500000L, 0, 1, 23);
+            Optics.Lens.MAIN,
+            Optics.Light.DAY,
+            false,
+            false,
+            false,
+            true,
+            50,
+            500000L,
+            a.printStyle.paper(0),
+            1,
+            23);
     Shot fromFile = day.withExif(new android.media.ExifInterface(new ByteArrayInputStream(jpeg)));
     assertEquals(160, fromFile.iso);
     assertEquals(8000000L, fromFile.exposure);
@@ -271,7 +281,7 @@ public class CameraTest {
             true,
             1600,
             25000000L,
-            0,
+            a.printStyle.paper(0),
             3f,
             65);
     Clarity.Saved pano = Clarity.save(a, jpeg, true, false, true, grade, shot);
@@ -289,7 +299,7 @@ public class CameraTest {
     assertTrue(
         new android.media.ExifInterface(new ByteArrayInputStream(engineBytes))
             .getAttribute("Software")
-            .contains("0.6.0 H"));
+            .contains("0.7.0 H"));
     MediaFiles report = MediaFiles.save(a, "json", out -> out.write("{}".getBytes()));
     assertEquals("{}", results.get(report.uri).toString());
     int n = results.size();
@@ -567,28 +577,116 @@ public class CameraTest {
     assertEquals(0, a.ev);
   }
 
-  void holdPhoto(Engine engine) {
-    assertTrue(a.tabs[MainActivity.PHOTO].performLongClick());
+  void tapPhoto(Engine engine) {
+    assertFalse(a.tabs[MainActivity.PHOTO].isLongClickable());
+    assertTrue(a.tabs[MainActivity.PHOTO].performClick());
     AlertDialog choice = ShadowAlertDialog.getLatestAlertDialog();
     assertNotNull(choice);
+    assertTrue(choice.isShowing());
     choice.getListView().performItemClick(null, engine.ordinal(), engine.ordinal());
     assertEquals(engine, a.engine);
     assertTrue(a.layout.quick.open);
   }
 
   @Test
+  public void tapOnceReturnsToPhotoThenOpensPicker() {
+    profile();
+    a.selectMode(MainActivity.VIDEO);
+    a.tabs[MainActivity.PHOTO].performClick();
+    assertEquals(MainActivity.PHOTO, a.mode);
+    AlertDialog first = ShadowAlertDialog.getLatestAlertDialog();
+    assertTrue(first == null || !first.isShowing());
+    assertFalse(a.layout.quick.open);
+    tapPhoto(Engine.GR);
+    a.layout.quick.close();
+    assertEquals(View.VISIBLE, a.layout.bar.getVisibility());
+    assertEquals(View.GONE, a.layout.quick.metrics.getVisibility());
+  }
+
+  @Test
+  public void printEditorAndPerEnginePersistence() {
+    profile();
+    a.prefs.edit().putInt("border", 3).apply();
+    tapPhoto(Engine.V);
+    assertEquals(3, a.printStyle.paper);
+    FrameDialog editor = new FrameDialog(a, a.printStyle, a.applied(), a::setPrintStyle);
+    editor.open();
+    editor.papers[2].performClick();
+    editor.layouts[1].performClick();
+    editor.accents[2].performClick();
+    editor.margin.setProgress(43);
+    editor.exposure.performClick();
+    editor.signature.setText("Huế");
+
+    assertNotNull(editor.preview.print);
+    assertNotNull(editor.detail.print);
+    Bitmap proof = Bitmap.createBitmap(520, 260, Bitmap.Config.ARGB_8888);
+    editor.preview.layout(0, 0, 520, 260);
+    editor.preview.draw(new Canvas(proof));
+    assertNotEquals(0, proof.getPixel(260, 130));
+    editor.detail.layout(0, 0, 520, 60);
+    editor.detail.draw(new Canvas(proof));
+    assertEquals(0xff161715, proof.getPixel(4, 30));
+    assertEquals(3, a.printStyle.paper);
+    editor.save.performClick();
+    Shot.Request request = new Shot.Request(a);
+    tapPhoto(Engine.L);
+    assertEquals(3, a.printStyle.paper);
+    assertEquals("", a.printStyle.signature);
+    FrameDialog other = new FrameDialog(a, a.printStyle, a.applied(), a::setPrintStyle);
+    other.open();
+    other.papers[0].performClick();
+    other.sheet.dismiss();
+    assertEquals(3, a.printStyle.paper);
+    request.result.complete(null);
+    Shot captured = request.resolve();
+    assertEquals(Engine.V, captured.frame.engine);
+    assertEquals(43, captured.frame.margin);
+    assertFalse(captured.frame.exposure);
+    tapPhoto(Engine.V);
+    a.restoreProfile();
+    assertEquals(2, a.printStyle.paper);
+    assertEquals(1, a.printStyle.layout);
+    assertEquals(2, a.printStyle.accent);
+    assertEquals("Huế", a.printStyle.signature);
+  }
+
+  @Test
+  public void borderOnlyKeepsImageAndNoCaption() {
+    Bitmap image = Bitmap.createBitmap(1000, 600, Bitmap.Config.ARGB_8888);
+    image.eraseColor(Color.BLUE);
+    for (Engine e : Engine.values()) {
+      FrameStyle f = new FrameStyle(e, 3, 2, 50, 0, true, true, true, true, "Tên");
+      Shot shot =
+          new Shot(Optics.Lens.MAIN, Optics.Light.OFF, false, false, false, true, 0, 0, f, 1, 0);
+      Bitmap out = FilmPrint.compose(image, 1, shot, null, "Phone");
+      assertEquals(1100, out.getWidth());
+      assertEquals(700, out.getHeight());
+      assertEquals(Color.BLUE, out.getPixel(50, 50));
+      assertEquals(Color.BLUE, out.getPixel(1049, 649));
+      assertEquals(out.getPixel(0, 0), out.getPixel(500, 675));
+      out.recycle();
+    }
+  }
+
+  @Test
   public void photoQuickPalette() throws Exception {
     profile();
-    render("closed6");
+    render("closed7");
     int height = a.stage.getHeight();
     assertEquals(4, a.layout.bar.getChildCount());
-    holdPhoto(Engine.V);
+    tapPhoto(Engine.V);
     QuickPalette quick = a.layout.quick;
     assertEquals("V01", a.applied().code);
     quick.cards.codes[1].performClick();
     assertEquals("V02", a.applied().code);
     quick.drag(17, -26, true);
-    render("vivo6");
+    render("vivo7");
+    assertTrue(quick.metrics.isShown());
+    assertFalse(a.layout.bar.isShown());
+    assertEquals("+20", quick.values[0].getText().toString());
+    assertEquals("+17", quick.values[2].getText().toString());
+    assertEquals("-26", quick.values[3].getText().toString());
     assertTrue(quick.pad.isShown());
     assertEquals(height, a.stage.getHeight());
     assertTrue(a.shutter.isShown());
@@ -596,11 +694,11 @@ public class CameraTest {
     assertTrue(a.zoomRow.isShown());
     assertTrue(a.zoomRow.getBottom() <= quick.tray.getTop());
     assertTrue(a.zoomRow.getRight() <= a.layout.palette.getLeft());
-    holdPhoto(Engine.L);
+    tapPhoto(Engine.L);
     assertEquals("L01", a.applied().code);
     quick.step(-1);
     assertEquals("L05", a.applied().code);
-    holdPhoto(Engine.V);
+    tapPhoto(Engine.V);
     assertEquals("V02", a.applied().code);
     assertEquals(17, a.applied().tone);
     assertEquals(-26, a.applied().chroma);
@@ -617,7 +715,7 @@ public class CameraTest {
   @Test
   public void photoPaletteGesturesAndGuard() throws Exception {
     profile();
-    holdPhoto(Engine.V);
+    tapPhoto(Engine.V);
     QuickPalette quick = a.layout.quick;
     render("vivoStart6");
     long t = android.os.SystemClock.uptimeMillis();
@@ -659,7 +757,7 @@ public class CameraTest {
     profile();
     QuickPalette quick = a.layout.quick;
     for (Engine e : Engine.values()) {
-      holdPhoto(e);
+      tapPhoto(e);
       assertEquals(5, quick.cards.strip.getChildCount());
       for (int i = 0; i < 5; i++) {
         int expected = e.first() + i;
@@ -732,11 +830,11 @@ public class CameraTest {
     palette.sliders[1].setProgress(-23);
     assertEquals(62, palette.draft().amount);
     assertEquals(-23, palette.draft().tone);
-    palette.paper = 1;
+    palette.printStyle = palette.printStyle.paper(1);
     palette.update();
     assertTrue(palette.frame.getText().toString().contains("ZEISS"));
     palette.sheet.dismiss();
-    assertEquals(0, a.border);
+    assertEquals(0, a.printStyle.paper);
     assertNull(a.applied());
   }
 
@@ -811,7 +909,7 @@ public class CameraTest {
     paint.setColor(Color.BLUE);
     new Canvas(image).drawRect(0, 0, 390, 520, paint);
     Look style = a.library.get(15, 100, 0, 0);
-    assertEquals("ZEISS", FilmPrint.BADGES[FilmPrint.family(style)]);
+    assertEquals("ZEISS", FilmPrint.BADGES[Engine.V.ordinal()]);
     for (int f = 1; f <= 4; f++) {
       Shot shot =
           new Shot(
@@ -823,7 +921,7 @@ public class CameraTest {
               true,
               100,
               500000L,
-              f,
+              FrameStyle.read(a.prefs, Engine.V).paper(f),
               1f,
               23);
       Bitmap out = FilmPrint.compose(image, 6, shot, style, "RMX5200");
@@ -857,14 +955,14 @@ public class CameraTest {
         Integer.valueOf(CaptureRequest.NOISE_REDUCTION_MODE_FAST),
         b.get(CaptureRequest.NOISE_REDUCTION_MODE));
     a.zoom = 3f;
-    a.border = 3;
+    a.printStyle = a.printStyle.paper(3);
     Shot.Request r = new Shot.Request(a);
     r.result.complete(null);
     a.zoom = .6f;
     a.adapt = Optics.Light.NIGHT;
-    a.border = 0;
+    a.printStyle = a.printStyle.paper(0);
     Shot shot = r.resolve();
-    assertEquals(3, shot.frame);
+    assertEquals(3, shot.frame.paper);
     assertEquals(Optics.Lens.TELE, shot.lens);
     assertFalse(shot.physical);
     assertEquals(Optics.Light.DAY, shot.light);
@@ -891,7 +989,7 @@ public class CameraTest {
   @Test
   public void snapshotsAcrossEnginesAndZoom() throws Exception {
     profile();
-    holdPhoto(Engine.V);
+    tapPhoto(Engine.V);
     QuickPalette quick = a.layout.quick;
     for (int i = 0; i < 15; i++) {
       Engine e = Engine.values()[i % 5];
@@ -914,7 +1012,7 @@ public class CameraTest {
   @Test
   public void inlinePadAndOriginalStayInFamily() throws Exception {
     profile();
-    holdPhoto(Engine.V);
+    tapPhoto(Engine.V);
     QuickPalette quick = a.layout.quick;
     quick.select(-1);
     assertNull(a.applied());

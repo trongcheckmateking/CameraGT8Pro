@@ -10,6 +10,7 @@ final class Look {
   static final class Library {
     final String[] groups, labels, codes;
     final double[][] coefficients;
+    final int[][] bands;
 
     Library(Context app) throws IOException, JSONException {
       ByteArrayOutputStream stream = new ByteArrayOutputStream();
@@ -28,10 +29,14 @@ final class Look {
       labels = new String[styles.length()];
       codes = new String[labels.length];
       coefficients = new double[labels.length][9];
+      bands = new int[labels.length][5];
       for (int i = 0; i < labels.length; i++) {
         JSONArray entry = styles.getJSONArray(i);
         codes[i] = entry.getString(0);
         labels[i] = entry.getString(1);
+        String[] stops = doc.getJSONObject("bands").getString(codes[i]).split(" ");
+        if (stops.length != 5) throw new IOException("Incomplete color band");
+        for (int k = 0; k < 5; k++) bands[i][k] = android.graphics.Color.parseColor("#" + stops[k]);
         for (int j = 0; j < 9; j++) coefficients[i][j] = entry.getDouble(j + 2);
       }
     }

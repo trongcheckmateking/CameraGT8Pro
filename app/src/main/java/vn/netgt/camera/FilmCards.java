@@ -9,11 +9,13 @@ import android.widget.TextView;
 final class FilmCards {
   final TextView[] codes = new TextView[Engine.STYLES];
   final CardStrip strip;
+  final boolean bands;
   final MainActivity a;
   Engine rendered;
   private int selected = -1;
 
-  FilmCards(MainActivity a, java.util.function.IntConsumer select) {
+  FilmCards(MainActivity a, java.util.function.IntConsumer select, boolean bands) {
+    this.bands = bands;
     this.a = a;
     strip = new CardStrip(a, direction -> select.accept(a.engine.step(selected, direction)));
     for (int i = 0; i < codes.length; i++) {
@@ -34,11 +36,30 @@ final class FilmCards {
     }
     // A thumbnail allocation failure must not interrupt a capture session.
     try {
-      samples(a, codes);
+      if (bands) drawBands();
+      else samples(a, codes);
     } catch (OutOfMemoryError pressure) {
       for (TextView label : codes) label.setCompoundDrawables(null, null, null, null);
     }
     rendered = a.engine;
+  }
+
+  private void drawBands() {
+    int width = Math.min(56, (a.getResources().getConfiguration().screenWidthDp - 34) / 5 - 8);
+    for (int i = 0; i < codes.length; i++) {
+      int[] colors = a.library.bands[a.engine.first() + i];
+      android.graphics.drawable.GradientDrawable sample =
+          new android.graphics.drawable.GradientDrawable(
+              android.graphics.drawable.GradientDrawable.Orientation.LEFT_RIGHT, colors);
+      float[] stops = {0f, .2f, .2f, .4f, .4f, .6f, .6f, .8f, .8f, 1f};
+      int[] palette = new int[10];
+      for (int k = 0; k < 10; k++) palette[k] = colors[k / 2];
+      sample.setColors(palette, stops);
+      sample.setCornerRadius(a.dp(6));
+      sample.setBounds(0, 0, a.dp(Math.max(20, width)), a.dp(39));
+      codes[i].setCompoundDrawables(null, sample, null, null);
+      codes[i].setCompoundDrawablePadding(a.dp(4));
+    }
   }
 
   void mark(int index) {

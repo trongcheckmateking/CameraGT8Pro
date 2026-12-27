@@ -57,7 +57,7 @@ final class Clarity {
       Engine engine)
       throws Exception {
     boolean spatial = shot != null && shot.light != Optics.Light.OFF;
-    boolean print = shot != null && (shot.xpan || shot.frame != 0);
+    boolean print = shot != null && (shot.xpan || shot.frame.paper != 0);
     boolean colored = look != null && look.active();
     if (engine == Engine.GT && !active && !colored && !spatial && !print)
       return original(context, data, "JPEG");
@@ -192,13 +192,13 @@ final class Clarity {
                   + skyShift;
       String suffix =
           (shot != null && shot.xpan ? "_XPAN" : "")
-              + (shot != null && shot.frame > 0 ? "_FRAME" : "")
+              + (shot != null && shot.frame.paper > 0 ? "_FRAME" : "")
               + (colored ? "_" + look.code : "");
       if (suffix.isEmpty())
         suffix = engine != Engine.GT ? "_" + engine.name() : profile != null ? "_GT" : "_TRONG";
       dst.setAttribute(
           TAG_SOFTWARE,
-          "NetGT Lab 0.6.0 "
+          "NetGT Lab 0.7.0 "
               + engine.name()
               + " D"
               + strength

@@ -2,9 +2,24 @@
 const papers = ["Tắt", "Trắng", "Đen", "Kem", "Theo ảnh"];
 const badges = ["NÉT GT", "RICOH GR", "HASSELBLAD", "ZEISS", "LEICA"];
 const inks = ["#927647", "#ba7700", "#ce6418", "#104bb4", "#b83136"];
-let paper = 0;
-function family() {
-  return s.id < 0 || !(s.amount || s.tone || s.chroma) ? 0 : Math.floor(s.id / 5);
+const prints = new Map();
+function printStyle() {
+  if (!prints.has(engine))
+    prints.set(engine, {
+      paper: 0,
+      layout: 0,
+      accent: 0,
+      margin: 22,
+      brand: true,
+      device: true,
+      exposure: true,
+      style: true,
+      signature: "",
+    });
+  return prints.get(engine);
+}
+function hasFooter(f) {
+  return f.paper !== 0 && f.layout !== 2 && (f.brand || f.device || f.exposure || f.style || f.signature);
 }
 function fitPan() {
   const box = q(".canvas").getBoundingClientRect();
@@ -33,9 +48,16 @@ function studioSync() {
   }
   $("stock").textContent = s.id < 0 ? "Gốc" : key() + "   /   " + name();
   $("panToggle").textContent = mode === "xpan" ? "Ảnh" : "XPan";
+  const f = printStyle(),
+    paper = f.paper;
+  show($("borderBox"), !["video", "high"].includes(mode));
   $("panFrame").textContent = paper ? papers[paper] : "Khung";
-  $("signature").textContent = paper ? badges[family()] + (s.id >= 0 ? "  /  " + key() : "") : "Không khung";
-  $("signature").style.color = paper ? inks[family()] : "";
+  $("quickFrame").textContent = paper ? "Khung · " + papers[paper] + "  ›" : "Khung ảnh  ›";
+  const caption = [f.brand ? badges[engine] : "", f.style && s.id >= 0 ? key() : ""]
+    .filter(Boolean)
+    .join("  /  ");
+  $("signature").textContent = paper ? (hasFooter(f) && caption ? caption : papers[paper]) : "Không khung";
+  $("signature").style.color = paper && !f.accent && f.brand && hasFooter(f) ? inks[engine] : "";
   all("#papers button").forEach((b, i) => active(b, paper === i));
 }
 function setupStudio() {
@@ -45,15 +67,11 @@ function setupStudio() {
   });
   listen("closePan", () => change("photo"));
   listen("panOptions", settings);
-  listen("panFrame", () => {
-    paper = (paper + 1) % papers.length;
-    studioSync();
-    tips(paper ? "Khung " + papers[paper] + " · " + badges[family()] : "Không khung");
-  });
+  setupFrames();
   listen("stock", () => editor(true));
   papers.forEach((t, i) =>
     button($("papers"), t, () => {
-      paper = i;
+      printStyle().paper = i;
       studioSync();
     }),
   );
@@ -99,13 +117,14 @@ function setupPad(pad) {
   };
   pad.onlostpointercapture = () => paint();
 }
-function matte(src) {
-  if (!paper || mode === "video") return src;
-  const out = document.createElement("canvas"),
+function matte(src, f = printStyle(), target = document.createElement("canvas")) {
+  const { paper } = f;
+  if ((!paper || ["video", "high"].includes(mode)) && target.id !== "frameSample") return src;
+  const out = target,
     w = src.width,
     h = src.height;
-  const pad = Math.round(w * 0.022),
-    foot = Math.round(w * 0.105);
+  const pad = paper ? Math.max(1, Math.round((w * f.margin) / 1000)) : 0,
+    foot = hasFooter(f) ? Math.round(w * 0.105) : pad;
   out.width = w + 2 * pad;
   out.height = h + pad + foot;
   const c = out.getContext("2d");
@@ -120,38 +139,146 @@ function matte(src) {
   c.fillStyle = bg;
   c.fillRect(0, 0, out.width, out.height);
   c.drawImage(src, pad, pad);
+  if (!hasFooter(f)) return out;
   c.translate(pad, h + pad);
   const ink = paper === 2 ? "#f8f8f7" : "#191917",
-    y = foot * 0.48;
-  c.fillStyle = ink;
-  c.font = "700 " + w * 0.028 + "px Be";
-  c.fillText("realme GT 8 Pro", 0, y);
-  c.font = "500 " + w * 0.017 + "px Be";
-  c.fillText(
-    "Mô phỏng    /    " +
+    y = foot * 0.48,
+    sub = y + w * 0.029;
+  const lightInks = ["#ecd199", "#ffba4c", "#ffa863", "#90b4ff", "#ff787a"];
+  const color =
+    f.accent === 1
+      ? ink
+      : f.accent === 2
+        ? paper === 2
+          ? "#f1bd73"
+          : "#93630c"
+        : paper === 2
+          ? lightInks[engine]
+          : inks[engine];
+  const join = (...parts) => parts.filter(Boolean).join("   ·   ");
+  const title = join(f.signature, f.device ? "realme GT 8 Pro" : "");
+  const badge = f.brand ? badges[engine] : "";
+  const code = f.style
+    ? s.id < 0 || !(s.amount || s.tone || s.chroma)
+      ? "Gốc"
+      : key() + "  /  " + name()
+    : "";
+  const info = f.exposure
+    ? "Mô phỏng    /    " +
       modeName() +
       "    " +
       (mode === "gr" ? zoom + " mm" : zoom + "×") +
-      (mode === "xpan" ? "    65:24" : ""),
-    0,
-    y + w * 0.027,
-  );
-  const i = family(),
-    badge = badges[i];
-  c.textAlign = "right";
-  c.font = "700 " + w * 0.027 + "px Be";
-  c.fillStyle = inks[i];
-  if (i === 3) {
-    const size = c.measureText(badge).width + w * 0.018;
-    c.fillRect(w - size, y - w * 0.026, size, w * 0.031);
-    c.fillStyle = "#fff";
-    c.fillText(badge, w - w * 0.009, y);
-  } else {
-    if (paper === 2) c.fillStyle = "#f1bd73";
-    c.fillText(badge, w, y);
+      (mode === "xpan" ? "    65:24" : "")
+    : "";
+  function text(value, x, base, size, limit, col, bold = false) {
+    if (!value) return;
+    c.fillStyle = col;
+    const weight = bold ? "700 " : "500 ";
+    c.font = weight + w * size + "px Be";
+    const k = Math.min(1, (limit * w) / c.measureText(value).width);
+    if (k < 1) c.font = weight + w * size * k + "px Be";
+    c.fillText(value, x, base);
   }
-  c.fillStyle = ink;
-  c.font = "500 " + w * 0.016 + "px Be";
-  c.fillText(s.id < 0 ? "NÉT GT LAB" : "NÉT GT   /   STYLE " + key(), w, y + w * 0.028);
+  if (f.layout === 1) {
+    c.textAlign = "center";
+    text(join(badge, title), w / 2, y, 0.027, 0.94, color, true);
+    text(join(info, code), w / 2, sub, 0.018, 0.94, ink);
+  } else {
+    const max = badge || code ? 0.59 : 1;
+    text(title, 0, y, 0.028, max, ink, true);
+    text(info, 0, sub, 0.018, max, ink);
+    c.textAlign = "right";
+    if (badge && engine === 3 && !f.accent) {
+      c.font = "700 " + w * 0.027 + "px Be";
+      const size = c.measureText(badge).width + w * 0.018;
+      c.fillStyle = inks[engine];
+      c.fillRect(w - size, y - w * 0.026, size, w * 0.031);
+      text(badge, w - w * 0.009, y, 0.027, 0.35, "#fff", true);
+    } else text(badge, w, y, 0.027, 0.38, color, true);
+    text(code, w, sub, 0.017, 0.38, ink);
+  }
   return out;
+}
+
+// Edit a private copy. Dismissal, including Escape, discards the entire draft.
+function setupFrames() {
+  let draft, sourceCrop, owner;
+  const modal = $("frameEditor");
+  const fields = {
+    brand: "frameBrand",
+    device: "frameDevice",
+    style: "frameStyle",
+    exposure: "frameExposure",
+  };
+  const groups = [
+    ["framePaper", "paper", papers],
+    ["frameLayout", "layout", ["Hai bên", "Căn giữa", "Chỉ viền"]],
+    ["frameInk", "accent", ["Theo hãng", "Đơn sắc", "Vàng"]],
+  ];
+  function refresh() {
+    const text = draft.paper !== 0 && draft.layout !== 2;
+    for (const [id, field] of groups) {
+      all("#" + id + " button").forEach((b, i) => {
+        active(b, i === draft[field]);
+        b.disabled = field === "layout" ? !draft.paper : field === "accent" && !text;
+      });
+    }
+    for (const id of [...Object.values(fields), "credit"]) $(id).disabled = !text;
+    $("frameWidth").disabled = !draft.paper;
+    $("frameWidth").style.setProperty("--pos", ((draft.margin - 5) / 45) * 100 + "%");
+    $("frameWidthLabel").textContent = (draft.margin / 10).toFixed(1) + "%";
+    const preview = matte(sourceCrop, draft, $("frameSample"));
+    const detail = $("captionZoom");
+    detail.style.visibility = hasFooter(draft) ? "visible" : "hidden";
+    detail.width = preview.width;
+    detail.height = Math.max(1, Math.round(sourceCrop.width * 0.105));
+    if (hasFooter(draft)) detail.getContext("2d").drawImage(preview, 0, detail.height - preview.height);
+  }
+  for (const [id, field, choices] of groups)
+    choices.forEach((name, i) =>
+      button($(id), name, () => {
+        draft[field] = i;
+        refresh();
+      }),
+    );
+  for (const [field, id] of Object.entries(fields))
+    $(id).onchange = () => {
+      draft[field] = $(id).checked;
+      refresh();
+    };
+  $("credit").oninput = () => {
+    draft.signature = $("credit").value.trim();
+    refresh();
+  };
+  $("frameWidth").oninput = () => {
+    draft.margin = Number($("frameWidth").value);
+    refresh();
+  };
+  function open() {
+    if (!source || busy() || ["video", "high"].includes(mode)) return;
+    owner = engine;
+    draft = { ...printStyle() };
+    if (!draft.paper) draft.paper = 1;
+    $("frameTitle").textContent = "Khung · " + engines[owner][0];
+    $("frameWidth").value = draft.margin;
+    $("credit").value = draft.signature;
+    for (const [field, id] of Object.entries(fields)) $(id).checked = draft[field];
+    sourceCrop = cropScene();
+    refresh();
+    modal.showModal();
+    q(".frameScroll").scrollTop = 0;
+  }
+  for (const id of ["quickFrame", "customFrame", "panFrame"]) listen(id, open);
+  listen("discardFrame", () => modal.close());
+  modal.onclose = () => {
+    if (!modal.open) {
+      sourceCrop = draft = null;
+      $("credit").value = "";
+    }
+  };
+  listen("saveFrame", () => {
+    prints.set(owner, draft);
+    studioSync();
+    modal.close();
+  });
 }

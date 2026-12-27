@@ -2,9 +2,12 @@
 
 Xem [hiệu chỉnh từ ảnh review và kiểm thử 0.4.0](calibration.md).
 
-## Màn hình Ảnh từ 0.6.0
+## Màn hình Ảnh từ 0.7.0
 
-- Nhấn giữ **Ảnh** để mở bộ chọn xử lý. Thao tác chạm thông thường vẫn chọn chế độ. Chỉ thay đổi cách xử lý khi `canColor()` cho phép và máy không bận. Trình mô phỏng chặn cú bấm tổng hợp do trình duyệt phát sau một lần nhấn giữ trên màn hình cảm ứng.
+- Chạm **Ảnh** từ chế độ khác để chuyển chế độ. Khi đang ở **Ảnh**, chạm thêm một lần để mở danh sách xử lý. Chặn khi máy bận hoặc `canColor()` không cho phép. Web và Android cùng bỏ bộ đếm thời gian nhấn giữ.
+- Khay nhanh thay thanh công cụ trên cùng bằng bốn thông số, giữ nguyên chiều cao khung ngắm. Tương phản là `round(recipe[0] × amount)`, bão hòa là `round((recipe[1] − 1) × amount)`. Hai số mô tả hệ số công thức, chưa tính bảo vệ da, nén màu ngoài dải và xử lý riêng của hãng. Sáng và Đậm hiển thị giá trị hai trục của lưới. Trong `presets.json`, mỗi mã màu có 5 mẫu sRGB riêng ở `bands` để nhận diện phong cách. Các mẫu không thay thế LUT khi xuất ảnh.
+- `FrameStyle` lưu theo `frame.<engine>.*`, kế thừa giá trị `border` của phiên bản cũ nếu chưa có dữ liệu riêng. `Shot.Request` giữ bản thiết lập bất biến đến khi ghi xong JPEG. Huy hiệu theo hãng ngay cả khi bỏ màu bằng **Gốc**. Bố cục chỉ viền bỏ toàn bộ phần chú thích.
+- `FrameDialog` dùng một ảnh nhỏ từ khung ngắm để thử bố cục. Màu và thông số thực tế lấy từ ảnh sau khi chụp. Thanh viền không đọc lại camera hoặc tạo bitmap mới khi kéo. Hai vùng xem trước và JPEG dùng chung phép vẽ trong `FilmPrint`. Trình mô phỏng giữ bản nháp tách biệt tới khi nhấn **Áp dụng**.
 - `Engine.first()`, `owns()` và `step()` quy định năm tông được phép. Thứ tự nhóm trong `presets.json` phải khớp thứ tự `GT, GR, H, V, L`. Khi đọc thiết lập cũ, chỉ dùng màu thuộc đúng nhóm. Mỗi hãng có một bộ thông số lưu riêng cho Ảnh, RICOH GR và XPan. Đổi hãng trong cùng chế độ không cần khởi tạo lại phiên Camera2.
 - `QuickPalette` và `PaletteDialog` dùng chung `FilmCards` và `ColorPad`. Khay chỉ dựng năm thẻ. Lưới chấm cập nhật xem trước khi kéo và lưu khi thả. Khay giữ nguyên kích thước TextureView. `FilmPreview` giữ tối đa năm bảng màu xem trước và một bảng xử lý nền. Mỗi bảng 33³ điểm RGBA 8 bit chiếm khoảng 140 KiB dữ liệu điểm ảnh, chưa tính bộ nhớ của trình điều khiển.
 - `Shot.Request` ghi lại cả cách xử lý và tông màu cùng mức zoom khi gửi yêu cầu chụp. Luồng lưu JPEG đọc cùng dữ liệu này sau khi nhận ảnh. Dữ liệu của từng ống kính, ISO và thời gian phơi vẫn phụ thuộc thông tin Camera2 hoặc EXIF.
@@ -31,6 +34,7 @@ Mốc **GT tự nhiên** ưu tiên phép so sánh lặp lại được. Từ 0.3
 ## Tài liệu và tài nguyên
 
 - [GT 8 Pro](https://www.realme.com/cn/realme-gt-8-pro) và [bài đánh giá iXBT](https://www.ixbt.com/mobile/realme-gt8-pro-review.html) là nguồn tham khảo thao tác và bố cục.
+- [OPPO Reno17](https://www.oppo.com/cn/smartphones/series-reno/reno17/#one-live-section-a) mô tả 17 phong cách, vuốt bảng màu cùng chỉnh sáng và đậm. Dự án giữ 5 tông cho mỗi bộ xử lý. Chưa có xác nhận bố cục và số liệu LUMO cho firmware RMX5200 của người dùng.
 - [ColorOS 17](https://www.coloros.com/version/coloros17/) chưa cung cấp công thức LUT gốc để đối chiếu với các tông C01–C05.
 - [Hassle-Kam-AI](https://github.com/swatker/Hassle-Kam-AI) gợi ý cách chọn tông, chỉnh cường độ, độ sáng và độ đậm, cùng tỉ lệ XPan. Dự án tự viết phần xử lý và giao diện. Không phân phối mã hay tài nguyên trích từ app đó.
 - Font Be Vietnam Pro kèm [giấy phép OFL](../web/static/OFL.txt). Ảnh mẫu theo [giấy phép Unsplash](https://unsplash.com/license) gồm [làng ven biển](https://images.unsplash.com/photo-1516483638261-f4dbaf036963), [chân dung](https://images.unsplash.com/photo-1524504388940-b1c1722653e1) và [phố đêm](https://images.unsplash.com/photo-1542051841857-5f90071e7989).

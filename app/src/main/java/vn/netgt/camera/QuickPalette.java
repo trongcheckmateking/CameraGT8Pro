@@ -9,8 +9,41 @@ import android.widget.*;
 /** Settings stay inside the finder, without changing the camera surface or mode strip. */
 final class QuickPalette {
   final MainActivity a;
-  final LinearLayout tray;
-  final TextView title, percent, readings;
+  final LinearLayout tray, metrics;
+  final Gauge[] gauges = new Gauge[4];
+
+  static final class Gauge extends View {
+    private final android.graphics.Paint paint =
+        new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+    private int value;
+
+    Gauge(MainActivity a) {
+      super(a);
+    }
+
+    void setValue(int next) {
+      if (next != value) {
+        value = next;
+        invalidate();
+      }
+    }
+
+    @Override
+    protected void onDraw(android.graphics.Canvas c) {
+      float width = getWidth(),
+          y = getHeight() * .5f,
+          x = width * (.5f + Math.max(-100, Math.min(100, value)) * .005f);
+      paint.setStrokeWidth(getHeight() * .35f);
+      paint.setStrokeCap(android.graphics.Paint.Cap.ROUND);
+      paint.setColor(0x38ffffff);
+      c.drawLine(0, y, width, y, paint);
+      paint.setColor(LIME);
+      c.drawLine(x - width * .04f, y, x + width * .04f, y, paint);
+    }
+  }
+
+  final TextView[] values = new TextView[4];
+  final TextView title, percent, frame;
   final SeekBar strength;
   final ColorPad pad;
   final int height;
@@ -21,6 +54,18 @@ final class QuickPalette {
   QuickPalette(MainActivity a) {
     this.a = a;
     height = a.getResources().getConfiguration().screenHeightDp < 660 ? 186 : 216;
+    metrics = a.line(false);
+    metrics.setVisibility(View.GONE);
+    String[] labels = {"Tương phản", "Bão hòa", "Sáng", "Đậm"};
+    for (int i = 0; i < 4; i++) {
+      LinearLayout cell = a.line(true);
+      cell.addView(a.label(labels[i], 12, 0xffcecece), a.lp(-1, 22, 0));
+      values[i] = a.label("", 17, LIME);
+      cell.addView(values[i], a.lp(-1, 24, 0));
+      gauges[i] = new Gauge(a);
+      cell.addView(gauges[i], a.lp(54, 9, 0));
+      metrics.addView(cell, a.lp(0, -1, 1));
+    }
     tray = a.line(true);
     tray.setClickable(true);
     tray.setBackground(
@@ -47,8 +92,13 @@ final class QuickPalette {
     pad = new ColorPad(a, this::drag);
     bottom.addView(pad, a.lp(0, -1, 1.1f));
     LinearLayout level = a.line(true);
-    readings = a.label("", 12, INK);
-    level.addView(readings, a.lp(-1, 0, 1));
+    frame = a.label("Khung ảnh  ›", 13, INK);
+    frame.setBackground(a.bg(0x28ffffff, 18));
+    frame.setOnClickListener(
+        v -> {
+          if (editable()) a.chooseBorder();
+        });
+    level.addView(frame, a.lp(-1, 0, 1.35f));
     percent = a.label("", 12, LIME);
     level.addView(percent, a.lp(-1, 0, 1));
     strength = new SeekBar(a);
@@ -112,7 +162,7 @@ final class QuickPalette {
     }
     if (!a.canColor() || a.blocked() || a.mode == MainActivity.XPAN) return;
     if (cards == null) {
-      cards = new FilmCards(a, this::select);
+      cards = new FilmCards(a, this::select, true);
       tray.addView(cards.strip, 1, a.lp(-1, 72, 0));
     }
     open = true;
@@ -132,6 +182,7 @@ final class QuickPalette {
   }
 
   private void visibility(boolean on) {
+    metrics.setVisibility(on ? View.VISIBLE : View.GONE);
     tray.setVisibility(on ? View.VISIBLE : View.GONE);
     for (View v : new View[] {a.zoomRow, a.layout.palette}) {
       FrameLayout.LayoutParams params = (FrameLayout.LayoutParams) v.getLayoutParams();
@@ -177,7 +228,18 @@ final class QuickPalette {
         a.engine.label + "  ·  " + (l == null ? "Gốc" : l.name) + (live ? "" : " · Khi lưu"));
     int tone = l == null ? 0 : l.tone, chroma = l == null ? 0 : l.chroma;
     pad.setValues(tone, chroma);
-    readings.setText("Sáng  " + tone + "     Đậm  " + chroma);
+    // Relative recipe coefficients, then the independent user offsets.
+    int contrast = l == null ? 0 : (int) Math.round(l.recipe[0] * l.amount);
+    int saturation = l == null ? 0 : (int) Math.round((l.recipe[1] - 1) * l.amount);
+    int[] readings = {contrast, saturation, tone, chroma};
+    for (int i = 0; i < 4; i++) {
+      values[i].setText((readings[i] > 0 ? "+" : "") + readings[i]);
+      gauges[i].setValue(readings[i]);
+    }
+    frame.setText(
+        a.printStyle.paper == 0
+            ? "Khung ảnh  ›"
+            : "Khung · " + FilmPrint.PAPERS[a.printStyle.paper] + "  ›");
     strength.setProgress(l == null ? 0 : l.amount);
     percent.setText("Cường độ   " + (l == null ? "—" : l.amount + "%"));
   }

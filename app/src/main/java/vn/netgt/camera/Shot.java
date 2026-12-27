@@ -13,7 +13,8 @@ final class Shot {
   final Lens lens;
   final Light light;
   final boolean night, texture, xpan, physical;
-  final int iso, frame;
+  final int iso;
+  final FrameStyle frame;
   final long exposure;
   final float zoom, mm;
 
@@ -26,7 +27,7 @@ final class Shot {
       boolean physical,
       int iso,
       long exposure,
-      int frame,
+      FrameStyle frame,
       float zoom,
       float mm) {
     this.lens = lens;
@@ -101,7 +102,7 @@ final class Shot {
     final Map<String, CameraCharacteristics> modules;
     final Light light;
     final boolean night, texture, xpan;
-    final int frame;
+    final FrameStyle frame;
     final CaptureResult previous;
 
     Request(MainActivity a) {
@@ -115,7 +116,7 @@ final class Shot {
       night = a.mode == MainActivity.NIGHT;
       texture = a.detail;
       xpan = a.mode == MainActivity.XPAN;
-      frame = a.border;
+      frame = a.printStyle;
     }
 
     // Camera2 can deliver ImageReader bytes before the matching result. Never block UI.

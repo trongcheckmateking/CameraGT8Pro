@@ -4,9 +4,10 @@ process.chdir(fileURLToPath(new URL("..", import.meta.url)));
 const read = (path) => readFileSync(path, "utf8"),
   asset = (name) => readFileSync("web/static/" + name).toString("base64");
 const spec = read("app/src/main/assets/presets.json");
-const { styles, groups } = JSON.parse(spec);
+const { styles, groups, bands } = JSON.parse(spec);
 if (
   styles.length !== groups.length * 5 ||
+  styles.some(([code]) => !/^([0-9a-f]{6} ){4}[0-9a-f]{6}$/.test(bands[code])) ||
   styles.some((row) => row.length !== 11 || row.slice(2).some((x) => !Number.isFinite(x))) ||
   new Set(styles.map((r) => r[0])).size !== styles.length
 )
@@ -28,7 +29,7 @@ const font =
     .join("\n");
 const pics = ["coast", "smile", "night"].map((k) => "data:image/jpeg;base64," + asset(k + ".jpg"));
 const code =
-  "'use strict';\nconst {groups,styles}=" +
+  "'use strict';\nconst {groups,styles,bands}=" +
   spec +
   ";\n" +
   grade +

@@ -82,7 +82,7 @@ public final class MainActivity extends Activity implements TextureView.SurfaceT
   Shot.Request request;
   Optics.Light adapt = Optics.Light.AUTO;
   boolean detail;
-  int border;
+  FrameStyle printStyle;
   int lastGr;
   long lastGrTap = -1000;
   final Handler ui = new Handler(Looper.getMainLooper());
@@ -259,9 +259,9 @@ public final class MainActivity extends Activity implements TextureView.SurfaceT
 
   void makeUI() {
     try {
+      printStyle = FrameStyle.read(prefs, Engine.GT);
       library = new Look.Library(this);
       restoreProfile();
-      border = Math.min(FilmPrint.PAPERS.length - 1, Math.max(0, prefs.getInt("border", 0)));
       detail = prefs.getBoolean("detail", false);
       adapt = Optics.Light.values()[Math.max(0, Math.min(3, prefs.getInt("adapt", 0)))];
     } catch (Exception err) {
@@ -306,6 +306,7 @@ public final class MainActivity extends Activity implements TextureView.SurfaceT
             ? Engine.GR.ordinal()
             : mode == XPAN ? Engine.H.ordinal() : prefs.getInt("engine", 0);
     engine = Engine.at(prefs.getInt(profileKey() + ".engine", baseline));
+    printStyle = FrameStyle.read(prefs, engine);
     chosen = savedStyle(false);
   }
 
@@ -313,6 +314,7 @@ public final class MainActivity extends Activity implements TextureView.SurfaceT
     if (!canColor() || blocked()) return;
     if (engine == next && chosen != null) return;
     engine = next;
+    printStyle = FrameStyle.read(prefs, engine);
     commitLook(savedStyle(true));
   }
 
@@ -374,8 +376,8 @@ public final class MainActivity extends Activity implements TextureView.SurfaceT
     prefs.edit().putInt("normal.engine", 0).putInt(colorKey() + "Id", -1).apply();
     adapt = Optics.Light.AUTO;
     detail = false;
-    border = 0;
-    prefs.edit().putInt("adapt", 0).putBoolean("detail", false).putInt("border", 0).apply();
+    setPrintStyle(FrameStyle.read(prefs, engine).paper(0));
+    prefs.edit().putInt("adapt", 0).putBoolean("detail", false).apply();
     layout.orientation(false);
     protect = false;
     ev = 0;
@@ -1014,21 +1016,24 @@ public final class MainActivity extends Activity implements TextureView.SurfaceT
     return yes ? "✓   " : "○   ";
   }
 
+  void setPrintStyle(FrameStyle next) {
+    if (engine != next.engine) return;
+    printStyle = next;
+    next.save(prefs);
+  }
+
   void chooseBorder() {
-    if (blocked()) return;
-    new AlertDialog.Builder(this)
-        .setTitle("Khung ngoài ảnh · theo tông màu")
-        .setSingleChoiceItems(
-            FilmPrint.PAPERS,
-            border,
-            (dialog, i) -> {
-              border = i;
-              prefs.edit().putInt("border", i).apply();
-              dialog.dismiss();
+    if (blocked() || !canColor()) return;
+    new FrameDialog(
+            this,
+            printStyle,
+            applied(),
+            next -> {
+              if (blocked() || !canColor()) return;
+              setPrintStyle(next);
               refresh();
             })
-        .setNegativeButton("Đóng", null)
-        .show();
+        .open();
   }
 
   void options() {
@@ -1056,7 +1061,7 @@ public final class MainActivity extends Activity implements TextureView.SurfaceT
             detail = !detail;
             prefs.edit().putBoolean("detail", detail).apply();
           });
-      option("Khung ảnh · " + FilmPrint.PAPERS[border], this::chooseBorder);
+      option("Khung ảnh · " + FilmPrint.PAPERS[printStyle.paper], this::chooseBorder);
       if (mode != XPAN) option("XPan · khung ngang 65:24", () -> selectMode(XPAN));
     }
     if (mode == PHOTO || mode == PEOPLE || mode == NIGHT) {

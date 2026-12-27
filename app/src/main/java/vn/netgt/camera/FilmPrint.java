@@ -9,9 +9,14 @@ final class FilmPrint {
   static final String[] BADGES = {"NÉT GT", "RICOH GR", "HASSELBLAD", "ZEISS", "LEICA"};
   static final int[] ACCENT = {0xff927647, 0xffba7700, 0xffce6418, 0xff104bb4, 0xffb83136};
 
-  static int family(Look l) {
-    return l == null ? 0 : l.id / 5;
-  }
+  static final int[] LIGHT_ACCENT = {0xffecd199, 0xffffba4c, 0xffffa863, 0xff90b4ff, 0xffff787a};
+  private final Bitmap image;
+  private final int orientation, w, h, width, height, pad;
+  final int foot;
+  private final Shot shot;
+  private final Look look;
+  private final String model;
+  private final FrameStyle f;
 
   static Matrix upright(int orientation) {
     Matrix m = new Matrix();
@@ -44,24 +49,50 @@ final class FilmPrint {
   }
 
   static Bitmap compose(Bitmap image, int orientation, Shot shot, Look look, String model) {
+    FilmPrint print = new FilmPrint(image, orientation, shot, look, model);
+    Bitmap out =
+        Bitmap.createBitmap(print.outerWidth(), print.outerHeight(), Bitmap.Config.ARGB_8888);
+    print.draw(new Canvas(out), false);
+    return out;
+  }
+
+  FilmPrint(Bitmap image, int orientation, Shot shot, Look look, String model) {
+    this.image = image;
+    this.orientation = orientation;
+    this.shot = shot;
+    this.look = look;
+    this.model = model;
     boolean swap = orientation >= 5 && orientation <= 8;
-    int w = swap ? image.getHeight() : image.getWidth(),
-        h = swap ? image.getWidth() : image.getHeight();
-    int width = w, height = h;
+    w = swap ? image.getHeight() : image.getWidth();
+    h = swap ? image.getWidth() : image.getHeight();
     if (shot.xpan) {
       int units = Math.min(w / 65, h / 24);
       if (units == 0) throw new IllegalArgumentException("Small XPan");
       width = 65 * units;
       height = 24 * units;
+    } else {
+      width = w;
+      height = h;
     }
-    int pad = shot.frame > 0 ? Math.round(width * .022f) : 0,
-        foot = shot.frame > 0 ? Math.round(width * .105f) : 0;
-    Bitmap out = Bitmap.createBitmap(width + 2 * pad, height + pad + foot, Bitmap.Config.ARGB_8888);
-    Canvas c = new Canvas(out);
+    f = shot.frame;
+    pad = f.paper > 0 ? Math.max(1, Math.round(width * f.margin / 1000f)) : 0;
+    foot = f.hasFooter() ? Math.round(width * .105f) : pad;
+  }
+
+  int outerWidth() {
+    return width + 2 * pad;
+  }
+
+  int outerHeight() {
+    return height + pad + foot;
+  }
+
+  // Preview and export share dimensions, clipping and caption layout.
+  void draw(Canvas c, boolean footerOnly) {
     int paper = Color.WHITE;
-    if (shot.frame == 2) paper = 0xff161715;
-    if (shot.frame == 3) paper = 0xfff4ebda;
-    if (shot.frame == 4) {
+    if (f.paper == 2) paper = 0xff161715;
+    if (f.paper == 3) paper = 0xfff4ebda;
+    if (f.paper == 4) {
       int r = 0, g = 0, b = 0;
       for (int i = 0; i < 8; i++)
         for (int j = 0; j < 8; j++) {
@@ -75,25 +106,28 @@ final class FilmPrint {
       paper = Color.rgb(170 + r / 192, 170 + g / 192, 170 + b / 192);
     }
     c.drawColor(paper);
-    c.save();
-    c.clipRect(pad, pad, width + pad, height + pad);
-    Matrix m = upright(orientation);
-    RectF bounds = new RectF(0, 0, image.getWidth(), image.getHeight());
-    m.mapRect(bounds);
-    m.postTranslate(pad - bounds.left - (w - width) / 2, pad - bounds.top - (h - height) / 2);
-    c.drawBitmap(image, m, null);
-    c.restore();
-    if (shot.frame == 0) return out;
-    int family = family(look), color = shot.frame == 2 ? 0xfff8f8f7 : 0xff191917;
-    Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
-    p.setColor(color);
-    p.setTypeface(Typeface.DEFAULT_BOLD);
-    float y = height + pad + foot * .48f;
-    p.setTextSize(width * .028f);
-    String device = (model == null || model.isEmpty() ? "Android" : model);
-    while (p.measureText(device) > width * .50f && p.getTextSize() > width * .012f)
-      p.setTextSize(p.getTextSize() * .92f);
-    c.drawText(device, pad, y, p);
+    if (!footerOnly) {
+      c.save();
+      c.clipRect(pad, pad, width + pad, height + pad);
+      Matrix m = upright(orientation);
+      RectF bounds = new RectF(0, 0, image.getWidth(), image.getHeight());
+      m.mapRect(bounds);
+      m.postTranslate(pad - bounds.left - (w - width) / 2, pad - bounds.top - (h - height) / 2);
+      c.drawBitmap(image, m, null);
+      c.restore();
+    }
+    if (!f.hasFooter()) return;
+    int family = f.engine.ordinal(), color = f.paper == 2 ? 0xfff8f8f7 : 0xff191917;
+    int accent =
+        f.accent == 1
+            ? color
+            : f.accent == 2 ? (f.paper == 2 ? 0xfff1bd73 : 0xff93630c) : ACCENT[family];
+    if (f.paper == 2 && f.accent == 0) accent = LIGHT_ACCENT[family];
+    String device = f.device ? (model == null || model.isEmpty() ? "Android" : model) : "";
+    String title = join(f.signature, device);
+    String badge = f.brand ? BADGES[family] : "";
+    String code =
+        f.style ? (look == null || !look.active() ? "Gốc" : look.code + "  /  " + look.name) : "";
     String info = String.format(Locale.US, "%.1f×", shot.zoom);
     if (shot.iso > 0) info += "   ISO " + shot.iso;
     if (shot.exposure > 0)
@@ -103,32 +137,58 @@ final class FilmPrint {
                   ? String.format(Locale.US, "%.1f s", shot.exposure / 1e9)
                   : "1/" + Math.round(1e9 / shot.exposure) + " s");
     if (shot.xpan) info += "   65:24";
-    p.setTextSize(width * .017f);
-    p.setTypeface(Typeface.DEFAULT);
-    c.drawText(info, pad, y + width * .027f, p);
-    p.setTextAlign(Paint.Align.RIGHT);
-    p.setTypeface(Typeface.DEFAULT_BOLD);
-    p.setTextSize(width * .027f);
-    float right = width + pad;
-    String badge = BADGES[family];
-    p.setColor(ACCENT[family]);
-    if (family == 3) {
-      float size = p.measureText(badge);
-      c.drawRect(right - size - width * .018f, y - width * .026f, right, y + width * .005f, p);
-      p.setColor(Color.WHITE);
-      c.drawText(badge, right - width * .009f, y, p);
+    if (!f.exposure) info = "";
+    Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+    float y = height + pad + foot * .48f, sub = y + width * .029f;
+    if (f.layout == 1) {
+      p.setTextAlign(Paint.Align.CENTER);
+      float x = width / 2f + pad;
+      text(c, p, join(badge, title), x, y, width * .94f, width * .027f, accent, true);
+      text(c, p, join(info, code), x, sub, width * .94f, width * .018f, color, false);
     } else {
-      if (shot.frame == 2) p.setColor(0xfff1bd73);
-      c.drawText(badge, right, y, p);
+      float right = width + pad;
+      float leftMax = width * (badge.isEmpty() && code.isEmpty() ? 1f : .59f);
+      text(c, p, title, pad, y, leftMax, width * .028f, color, true);
+      text(c, p, info, pad, sub, leftMax, width * .018f, color, false);
+      p.setTextAlign(Paint.Align.RIGHT);
+      if (f.brand && family == Engine.V.ordinal() && f.accent == 0) {
+        p.setTextSize(width * .027f);
+        p.setTypeface(Typeface.DEFAULT_BOLD);
+        p.setColor(ACCENT[family]);
+        c.drawRect(
+            right - p.measureText(badge) - width * .018f,
+            y - width * .026f,
+            right,
+            y + width * .005f,
+            p);
+        text(c, p, badge, right - width * .009f, y, width * .35f, width * .027f, Color.WHITE, true);
+      } else {
+        text(c, p, badge, right, y, width * .38f, width * .027f, accent, true);
+      }
+      text(c, p, code, right, sub, width * .38f, width * .017f, color, false);
     }
-    p.setTypeface(Typeface.DEFAULT);
+  }
+
+  private static String join(String a, String b) {
+    return a.isEmpty() ? b : b.isEmpty() ? a : a + "   ·   " + b;
+  }
+
+  private static void text(
+      Canvas c,
+      Paint p,
+      String value,
+      float x,
+      float y,
+      float max,
+      float size,
+      int color,
+      boolean bold) {
+    if (value.isEmpty()) return;
+    p.setTypeface(bold ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
     p.setColor(color);
-    p.setTextSize(width * .016f);
-    c.drawText(
-        look == null ? "NÉT GT LAB" : "NÉT GT   /   STYLE " + look.code,
-        right,
-        y + width * .028f,
-        p);
-    return out;
+    p.setTextSize(size);
+    float need = p.measureText(value);
+    if (need > max) p.setTextSize(size * max / need);
+    c.drawText(value, x, y, p);
   }
 }

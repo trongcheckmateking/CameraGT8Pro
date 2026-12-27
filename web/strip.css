@@ -224,18 +224,12 @@
   height: 100%;
   padding-top: 4px;
 }
-.quickReadings {
-  display: flex;
-  gap: 5px;
-  color: #dedede;
-  font-size: 12px;
-  align-items: center;
-  justify-content: space-between;
-}
-.quickReadings output {
-  min-width: 23px;
-  color: white;
-  text-align: center;
+#quickFrame {
+  height: 32px;
+  border-radius: 22px;
+  background: #ffffff20;
+  font-weight: 500;
+  font-size: 13px;
 }
 .quickMix label {
   display: flex;
@@ -268,7 +262,11 @@
   background: #282828;
   padding: 3px;
 }
+#swatches .band,
 #quick #swatches button img {
+  display: none;
+}
+#quick #swatches button .band {
   position: static;
   border-radius: 7px 7px 1px 1px;
   width: 100%;
@@ -332,5 +330,59 @@
   }
   #quickAmount {
     height: 22px;
+  }
+}
+#metrics,
+.choosing #tools {
+  display: none;
+}
+.choosing #metrics {
+  height: var(--upper);
+  padding: clamp(0px, calc(var(--upper) - 78px), 27px) 5px 0;
+  display: grid;
+  flex: none;
+  grid-template-columns: repeat(4, 1fr);
+  align-items: center;
+  text-align: center;
+  font:
+    500 12px/1.2 Be,
+    Arial,
+    sans-serif;
+  color: #cdcdcd;
+}
+#metrics output {
+  display: block;
+  position: relative;
+  padding: 4px 0 9px;
+  font-size: 17px;
+  line-height: 1;
+  color: var(--gold);
+  font-variant-numeric: tabular-nums;
+}
+#metrics output:after {
+  content: "";
+  position: absolute;
+  bottom: 0;
+  width: 58%;
+  left: 21%;
+  height: 3px;
+  border-radius: 4px;
+  background:
+    linear-gradient(
+      90deg,
+      transparent calc(var(--value) - 3px),
+      var(--gold) calc(var(--value) - 3px) calc(var(--value) + 3px),
+      transparent calc(var(--value) + 3px)
+    ),
+    #ffffff38;
+}
+@media (max-height: 700px) {
+  #quickFrame {
+    height: 24px;
+    font-size: 12px;
+  }
+  #metrics output {
+    padding: 2px 0 6px;
+    font-size: 15px;
   }
 }

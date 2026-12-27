@@ -172,6 +172,7 @@ final class CameraUi {
     colorPosition.bottomMargin = a.dp(16);
     a.stage.addView(palette, colorPosition);
     quick = new QuickPalette(a);
+    root.addView(quick.metrics, 1, a.lp(-1, 68, 0));
     a.stage.addView(quick.tray, a.overlay(-1, quick.height, Gravity.BOTTOM, 0));
     controls = a.line(false);
     controls.setPadding(a.dp(14), 0, a.dp(12), 0);
@@ -226,19 +227,11 @@ final class CameraUi {
       TextView t = a.tabs[k] = a.label(MODES[k], 14, INK);
       t.setOnClickListener(
           v -> {
-            if (k == PHOTO && a.mode == PHOTO && a.canColor())
-              a.say("Nhấn giữ Ảnh để đổi cách xử lý");
-            else a.selectMode(k);
+            if (a.blocked()) return;
+            if (k != PHOTO || a.mode != PHOTO) a.selectMode(k);
+            else if (a.canColor()) a.chooseEngine();
+            else a.say("Chọn JPEG thường để dùng màu");
           });
-      if (k == PHOTO)
-        t.setOnLongClickListener(
-            v -> {
-              if (a.blocked()) return true;
-              if (a.mode != PHOTO) a.selectMode(PHOTO);
-              if (a.canColor()) a.chooseEngine();
-              else a.say("Chọn JPEG thường để dùng màu");
-              return true;
-            });
       t.setMinWidth(a.dp(66));
       t.setPadding(a.dp(8), 0, a.dp(8), 0);
       tabs.addView(t, a.lp(-2, 48, 0));
@@ -293,11 +286,12 @@ final class CameraUi {
       quick.close();
       return;
     }
-    for (View v : new View[] {bar, dock}) v.setVisibility(pan ? View.GONE : View.VISIBLE);
+    bar.setVisibility(pan || quick.open ? View.GONE : View.VISIBLE);
+    dock.setVisibility(pan ? View.GONE : View.VISIBLE);
     strip.setVisibility(pan ? View.GONE : View.VISIBLE);
     rail.setVisibility(pan ? View.VISIBLE : View.GONE);
     fire.setAlpha(a.ready && !a.busy ? 1 : .45f);
-    paper.setText(a.border == 0 ? "Khung" : FilmPrint.PAPERS[a.border]);
+    paper.setText(a.printStyle.paper == 0 ? "Khung" : FilmPrint.PAPERS[a.printStyle.paper]);
     lamp.setSelected(a.torch);
     exposureButton.setTextColor(expanded || a.ev != 0 ? LIME : INK);
     controls.setVisibility(
@@ -305,7 +299,8 @@ final class CameraUi {
     a.reportButton.setVisibility(!pan && expanded ? View.VISIBLE : View.GONE);
     boolean available = a.canColor();
     a.camName.setVisibility(pan || expanded ? View.GONE : View.VISIBLE);
-    a.tabs[PHOTO].setContentDescription("Ảnh, nhấn giữ để chọn xử lý ảnh");
+    a.tabs[PHOTO].setContentDescription(
+        a.mode == PHOTO && available ? "Ảnh, chạm lại để chọn xử lý ảnh" : "Ảnh");
     a.tabs[PHOTO].setText(a.mode == PHOTO && available ? "Ảnh  ⌃" : "Ảnh");
     palette.setVisibility(available ? View.VISIBLE : View.GONE);
     Look look = a.applied();

@@ -67,58 +67,6 @@ function enginePicker() {
   });
   details("Mỗi hãng có 5 phong cách do Nét GT tự phối. Vuốt ngang để thử lần lượt trong bộ đã chọn.");
 }
-function bindPhotoHold(tab) {
-  let timer,
-    x,
-    y,
-    held = false;
-  const cancel = () => clearTimeout(timer);
-  const open = () => {
-    cancel();
-    if (!tab.isConnected || busy()) return;
-    held = true;
-    if (mode !== "photo") change("photo");
-    enginePicker();
-  };
-  tab.setAttribute("aria-haspopup", "dialog");
-  tab.title = "Nhấn giữ Ảnh để chọn cách xử lý";
-  tab.onpointerdown = (e) => {
-    if (!e.isPrimary || e.button !== 0) return;
-    x = e.clientX;
-    y = e.clientY;
-    held = false;
-    cancel();
-    timer = setTimeout(open, 480);
-  };
-  tab.onpointermove = (e) => {
-    if (Math.hypot(x - e.clientX, y - e.clientY) > 10) cancel();
-  };
-  tab.onpointerleave = tab.onpointerup = tab.onpointercancel = cancel;
-  // Suppress the compatibility click sent to the engine row under the finger
-  // when a long press reveals the menu before the finger is lifted.
-  tab.addEventListener(
-    "touchend",
-    (e) => {
-      if (held && e.cancelable) e.preventDefault();
-    },
-    { passive: false },
-  );
-  tab.oncontextmenu = (e) => e.preventDefault();
-  tab.onkeydown = (e) => {
-    if (e.key === "Enter" || e.key === " ") {
-      e.preventDefault();
-      if (!e.repeat) open();
-    }
-  };
-  tab.onclick = () => {
-    if (held) {
-      held = false;
-      return;
-    }
-    if (mode === "photo") tips("Nhấn giữ Ảnh để đổi cách xử lý");
-    else change("photo");
-  };
-}
 function moveColor(step) {
   const ids = styleIds();
   const slot = s.id < 0 ? (step > 0 ? -1 : 0) : ids.indexOf(s.id);
@@ -189,6 +137,7 @@ function openPalette() {
 }
 function quickPalette(on) {
   if (ed()) editor(false);
+  if (on) show($("evbox"), false);
   $("screen").classList.toggle("choosing", on);
   show($("quick"), on);
   show($("styleInfo"), on);
@@ -215,8 +164,18 @@ function syncQuick() {
   $("quickLabel").textContent = engines[engine][0] + " · " + (s.id < 0 ? "Gốc" : name());
   $("quickAmount").value = s.id < 0 ? 0 : s.amount;
   $("quickValue").textContent = s.id < 0 ? "—" : s.amount + "%";
-  $("quickTone").textContent = s.tone;
-  $("quickChroma").textContent = s.chroma;
+  const recipe = styles[s.id];
+  const readings = [
+    recipe ? Math.round(recipe[2] * s.amount) : 0,
+    recipe ? Math.round((recipe[3] - 1) * s.amount) : 0,
+    s.tone,
+    s.chroma,
+  ];
+  all("#metrics output").forEach((out, i) => {
+    const value = readings[i];
+    out.textContent = (value > 0 ? "+" : "") + value;
+    out.style.setProperty("--value", clamp(50 + value / 2, 0, 100) + "%");
+  });
   $("quickAmount").style.setProperty("--pos", $("quickAmount").value + "%");
 }
 function setupQuick() {

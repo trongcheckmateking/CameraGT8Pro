@@ -247,7 +247,13 @@ function swatches() {
     const name = document.createElement("span");
     name.textContent = id < 0 ? "Gốc" : styles[id][0];
     b.replaceChildren(name);
-    b.prepend(img);
+    const band = document.createElement("i");
+    band.className = "band";
+    const stops = bands[styles[id][0]]
+      .split(" ")
+      .map((hex, k) => "#" + hex + " " + k * 20 + "% " + (k + 1) * 20 + "%");
+    band.style.background = "linear-gradient(90deg," + stops.join(",") + ")";
+    b.prepend(img, band);
     active(b, id === s.id);
   }
 }
@@ -331,7 +337,7 @@ listen("copy", async () => {
     " · EV " +
     (ex / 3).toFixed(1) +
     " · Khung " +
-    papers[paper];
+    papers[printStyle().paper];
   try {
     await navigator.clipboard.writeText(code);
     note("Đã sao chép thiết lập màu");
@@ -467,7 +473,11 @@ function tabs() {
     const b = button($("modes"), cn ? zh : vi, () => change(key), { "data-mode": key });
     b.disabled = busy();
     active(b, key === mode);
-    if (key === "photo") bindPhotoHold(b);
+    if (key === "photo" && mode === "photo") {
+      b.title = cn ? "再点一次选择影调" : "Chạm lại Ảnh để chọn cách xử lý";
+      b.setAttribute("aria-haspopup", "dialog");
+      b.onclick = enginePicker;
+    }
   }
   center();
 }
@@ -731,7 +741,7 @@ listen("flip", () => {
 });
 listen("looks", openPalette);
 listen("lookTag", openPalette);
-function frame() {
+function cropScene() {
   clearTimeout(refreshTimer);
   paint();
   const v = $("view"),
@@ -756,11 +766,11 @@ function frame() {
   }
   const y0 = (img.height - h * scale) / 2 + (h * scale - h) * (sc === 1 ? 0.17 : 0.5);
   g.drawImage(img, (img.width - w) / 2, y0, w, h, 0, 0, out.width, out.height);
-  return matte(out).toDataURL("image/jpeg", 0.97);
+  return out;
 }
 function capture(sec) {
   if (!source) return;
-  const img = frame(),
+  const img = matte(cropScene()).toDataURL("image/jpeg", 0.97),
     desc =
       modeName() +
       " · " +
@@ -970,7 +980,7 @@ function reset() {
   clearInterval(tick);
   clearInterval(count);
   count = video = 0;
-  paper = 0;
+  prints.clear();
   profiles.clear();
   selections.clear();
   engine = 0;
@@ -1002,7 +1012,7 @@ listen("reset", () => {
   note("Đã đặt lại màu");
 });
 window.addEventListener("keydown", (e) => {
-  if ($("dialog").open) return;
+  if ($("dialog").open || $("frameEditor").open) return;
   if (e.key === "Escape") {
     if (ed()) editor(false);
     else if (!$("popup").hidden) close();

@@ -19,7 +19,7 @@ final class PaletteDialog {
   final CardStrip strip;
   final ColorPad pad;
   final TextView frame;
-  int paper;
+  FrameStyle printStyle;
   final FilmCards cards;
 
   void select(int n) {
@@ -37,9 +37,9 @@ final class PaletteDialog {
   PaletteDialog(MainActivity host) {
     a = host;
     library = a.library;
-    paper = a.border;
+    printStyle = a.printStyle;
     index = a.selection() == null ? -1 : a.selection().id;
-    cards = new FilmCards(a, this::select);
+    cards = new FilmCards(a, this::select, false);
     codes = cards.codes;
     sheet = new Dialog(a, android.R.style.Theme_Material_Dialog_NoActionBar);
     LinearLayout body = a.line(true);
@@ -89,18 +89,15 @@ final class PaletteDialog {
     frame = a.label("", 13, INK);
     frame.setOnClickListener(
         v ->
-            new android.app.AlertDialog.Builder(a)
-                .setTitle("Khung ngoài ảnh")
-                .setSingleChoiceItems(
-                    FilmPrint.PAPERS,
-                    paper,
-                    (dialog, i) -> {
-                      paper = i;
-                      dialog.dismiss();
+            new FrameDialog(
+                    a,
+                    printStyle,
+                    draft(),
+                    next -> {
+                      printStyle = next;
                       update();
                     })
-                .setNegativeButton("Đóng", null)
-                .show());
+                .open());
     body.addView(frame, a.lp(-1, 42, 0));
     LinearLayout footer = a.line(false);
     TextView clear = a.label("Đặt lại", 14, INK),
@@ -125,8 +122,7 @@ final class PaletteDialog {
     ok.setBackground(a.bg(LIME, 24));
     ok.setOnClickListener(
         v -> {
-          a.border = paper;
-          a.prefs.edit().putInt("border", paper).apply();
+          a.setPrintStyle(printStyle);
           a.commitLook(draft());
           sheet.dismiss();
         });
@@ -165,11 +161,13 @@ final class PaletteDialog {
       readings[i].setText(sliders[i].getProgress() + (i == 0 ? "%" : ""));
     }
     Look d = draft();
-    int family = FilmPrint.family(d != null && d.active() ? d : null);
+    int family = printStyle.engine.ordinal(), paper = printStyle.paper;
     frame.setText(
         "Khung    /    "
             + FilmPrint.PAPERS[paper]
-            + (paper == 0 ? "" : "    ·    " + FilmPrint.BADGES[family])
+            + (!printStyle.hasFooter() || !printStyle.brand
+                ? ""
+                : "    ·    " + FilmPrint.BADGES[family])
             + "     ›");
     frame.setTextColor(paper == 1 || paper == 3 || paper == 4 ? 0xff191917 : INK);
     frame.setBackground(

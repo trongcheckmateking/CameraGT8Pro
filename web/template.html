@@ -58,6 +58,12 @@ https://images.unsplash.com/photo-1542051841857-5f90071e7989
     <div class="screen" id="screen">
      <span class="hole"></span>
      <nav id="tools" aria-label="Công cụ chụp"></nav>
+     <div id="metrics" aria-label="Thông số màu">
+      <div>Tương phản<output id="quickContrast"></output></div>
+      <div>Bão hòa<output id="quickSat"></output></div>
+      <div>Sáng<output id="quickTone"></output></div>
+      <div>Đậm<output id="quickChroma"></output></div>
+     </div>
      <div id="finder">
       <div class="panTitle"><strong>XPan</strong><i></i>65:24 <span>•</span> <button id="stock"></button><button id="panOptions" aria-label="Cài đặt"><svg><use href="#i-menu"/></svg></button></div>
       <div id="view" tabindex="0" role="button" aria-label="Chạm lấy nét, vuốt ngang để đổi chế độ, chụm để zoom">
@@ -81,7 +87,7 @@ https://images.unsplash.com/photo-1542051841857-5f90071e7989
        <div class="quickTones">
         <div id="quickPad" class="tonePad" aria-label="Kéo ngang chỉnh độ đậm, dọc chỉnh độ sáng. Chạm đúp để đặt lại."><i></i></div>
         <div class="quickMix">
-         <div class="quickReadings">Sáng <output id="quickTone"></output> Đậm <output id="quickChroma"></output></div>
+         <button id="quickFrame" aria-haspopup="dialog">Khung ảnh ›</button>
          <label for="quickAmount">Cường độ <output id="quickValue"></output></label>
          <input type="range" id="quickAmount" min="0" max="100" aria-label="Cường độ màu">
         </div>
@@ -121,12 +127,12 @@ https://images.unsplash.com/photo-1542051841857-5f90071e7989
     <div class="toneControls"><div id="colorPad" class="tonePad" aria-label="Kéo ngang đổi độ đậm, kéo dọc đổi độ sáng"><i></i></div>
     <div class="fine"><div class="tweak"><label for="tone">Độ sáng</label><input id="tone" type="range" min="-100" max="100" value="0"><output id="toneval">0</output></div>
     <div class="tweak"><label for="chroma">Độ đậm</label><input id="chroma" type="range" min="-100" max="100" value="0"><output id="chromaval">0</output></div></div></div>
-    <div id="borderBox"><div class="caption">Khung ảnh<span id="signature"></span></div>
+    <div id="borderBox"><div class="caption"><button id="customFrame" aria-haspopup="dialog">Tùy chỉnh khung ›</button><span id="signature"></span></div>
     <div id="papers" aria-label="Nền khung ảnh"></div></div>
    </div>
    <div id="samples"><div class="caption">Ảnh mô phỏng<button id="info" aria-label="Về ảnh và bảng màu"><svg><use href="#i-info"/></svg></button></div>
    <div id="samplelist"></div></div>
-   <p class="help">Nhấn giữ <b>Ảnh</b> để chọn hãng. Mở <b>Màu</b> rồi vuốt ngang để đổi phong cách. Chạm đúp ô màu để đặt lại sáng và đậm.</p>
+   <p class="help">Chạm lại <b>Ảnh</b> để chọn hãng. Vuốt ngang trên ảnh hoặc dải màu để đổi phong cách. Chạm đúp ô màu để đặt lại sáng và đậm.</p>
   </div>
   <div class="actions"><button id="ab" class="linebtn"><svg><use href="#i-compare"/></svg>Giữ xem gốc</button>
   <button class="black" id="copy"><svg><use href="#i-copy"/></svg>Sao chép mã</button></div>
@@ -134,6 +140,24 @@ https://images.unsplash.com/photo-1542051841857-5f90071e7989
 </main>
 <input hidden type="file" id="file" accept="image/jpeg,image/png,image/webp,image/avif">
 <button id="leave" class="linebtn"><svg><use href="#i-close"/></svg>Thoát</button>
+<dialog id="frameEditor" aria-labelledby="frameTitle">
+ <div class="frameHead"><button id="discardFrame">Hủy</button><h2 id="frameTitle"></h2><button id="saveFrame">Áp dụng</button></div>
+ <div class="frameScroll">
+  <div id="frameProof"><canvas id="frameSample" aria-label="Xem trước khung"></canvas></div>
+  <canvas id="captionZoom" aria-label="Phóng to chữ dưới ảnh"></canvas>
+  <div id="framePaper" class="segments" role="group" aria-label="Giấy"></div>
+  <div id="frameLayout" class="segments" role="group" aria-label="Bố cục"></div>
+  <div id="frameInk" class="segments" role="group" aria-label="Màu nhấn"></div>
+  <label class="borderSize" for="frameWidth">Viền <input type="range" id="frameWidth" min="5" max="50" step="1"><output id="frameWidthLabel"></output></label>
+  <div class="frameChecks">
+   <label><input type="checkbox" id="frameBrand">Tên hãng</label>
+   <label><input type="checkbox" id="frameDevice">Tên máy</label>
+   <label><input type="checkbox" id="frameExposure">Thông số chụp</label>
+   <label><input type="checkbox" id="frameStyle">Phong cách</label>
+  </div>
+  <input id="credit" maxlength="28" type="text" autocomplete="off" placeholder="Chữ ký riêng · tối đa 28 ký tự" aria-label="Chữ ký riêng">
+ </div>
+</dialog>
 <dialog id="dialog"><div class="panel-heading"><h2 id="dialog-title"></h2><button aria-label="Đóng" id="dialog-close"><svg><use href="#i-close"/></svg></button></div><div id="body-text"></div></dialog>
 <div id="toast" hidden role="status"></div>
 <script>
