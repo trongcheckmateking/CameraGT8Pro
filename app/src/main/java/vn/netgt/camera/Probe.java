@@ -203,9 +203,19 @@ final class Probe {
   }
 
   static String read(CameraManager cm, String preview, String note) throws Exception {
+    return read(cm, preview, note, java.util.Collections.emptyMap(), "");
+  }
+
+  static String read(
+      CameraManager cm,
+      String preview,
+      String note,
+      java.util.Map<String, String> seen,
+      String timing)
+      throws Exception {
     JSONObject root =
         new JSONObject()
-            .put("app", "Nét GT Lab 0.9.0")
+            .put("app", "Nét GT Lab 0.10.0")
             .put("model", Build.MODEL)
             .put("brand", Build.BRAND)
             .put("displayBuild", Build.DISPLAY)
@@ -213,6 +223,8 @@ final class Probe {
             .put("sdk", Build.VERSION.SDK_INT)
             .put("incremental", Build.VERSION.INCREMENTAL)
             .put("preview", preview)
+            .put("observedLenses", new JSONObject(seen))
+            .put("previewTiming", timing)
             .put("lastEvent", note);
     Set<String> visible = new LinkedHashSet<>(Arrays.asList(cm.getCameraIdList()));
     Set<String> ids = new LinkedHashSet<>(visible);

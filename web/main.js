@@ -422,49 +422,70 @@ $("file").onchange = (e) => {
   im.src = url;
 };
 function transform() {
-  const v = mode === "gr" ? zoom / 28 : front ? zoom : zoom < 1 ? 1 + (zoom - 0.6) * 0.475 : 1.19 * zoom;
+  const v = zoomScale();
   for (let c of [$("scene"), $("plain"), $("leftPeek"), $("rightPeek")]) {
     c.style.transformOrigin = sc === 1 ? "50% 17%" : "50% 50%";
     c.style.transform = "scale(" + (front ? -v : v) + "," + v + ")";
-    const gain = (options9.texture ? 0.045 : 0) + (options9.hdr ? -0.07 : 0);
+    const gain = options9.texture ? 0.045 : 0;
     c.style.filter =
-      "brightness(" + Math.pow(2, ex / 4.5) * (options9.hdr ? 1.09 : 1) + ") contrast(" + (1 + gain) + ")";
+      "brightness(" +
+      Math.pow(2, ex / 4.5) * (options9.protect ? 0.82 : 1) +
+      ") contrast(" +
+      (1 + gain) +
+      ")";
   }
   $("ev").value = ex;
   $("ev").style.setProperty("--pos", ((ex + 6) / 12) * 100 + "%");
   $("evval").textContent = (ex > 0 ? "+" : "") + (ex / 3).toFixed(1);
 }
+// Simulate the reported Camera2 range on a local image. No webcam is opened.
+const rearMin = 0.67,
+  grBase = 21.13;
+function zoomScale() {
+  return mode === "gr" ? zoom / 14 : front ? zoom : zoom / rearMin;
+}
 function zoomDraw() {
-  let steps =
-    mode === "gr"
-      ? [28, 40]
-      : front
-        ? [1, 2]
-        : mode === "high"
-          ? [0.6, 1, 3, 6]
-          : mode === "people"
-            ? [1, 2, 3, 6]
-            : [0.6, 1, 2, 3, 6];
-  if (mode !== "gr" && !steps.includes(zoom)) {
-    steps.push(zoom);
-    steps.sort((a, b) => a - b);
-  }
+  const gr = mode === "gr",
+    steps = gr ? [28, 40] : front ? [1, 2, 3, 6] : [rearMin, 1, 2, 3, 6];
   const wrap = $("zoom");
-  wrap.replaceChildren();
-  for (let n of steps) {
-    const alt = n === 28 ? 35 : 50;
-    const value = mode === "gr" && zoom === alt ? alt : n;
-    const b = button(
-      wrap,
-      value + (mode === "gr" ? " mm" : "×"),
-      () => (mode === "gr" ? grTap(n, alt) : setZ(n)),
-      { "data-z": n },
-    );
-    b.innerHTML =
-      mode === "gr" ? "<span>" + value + '<small class="mm">mm</small></span>' : n + (n === zoom ? "×" : "");
-    active(b, value === zoom);
+  const signature = steps.join("|");
+  if (wrap.dataset.steps !== signature) {
+    wrap.replaceChildren();
+    wrap.dataset.steps = signature;
+    for (const n of steps) {
+      const alt = n === 28 ? 35 : 50;
+      button(
+        wrap,
+        n + (gr ? " mm" : "×"),
+        () => {
+          if (gr) grTap(n, alt);
+          else setZ(n);
+          if (!video || !options9.lock) showDial(950);
+        },
+        { "data-z": n },
+      );
+    }
   }
+  let activeIndex = steps.reduce(
+    (best, n, i) => (Math.abs(Math.log(n / zoom)) < Math.abs(Math.log(steps[best] / zoom)) ? i : best),
+    0,
+  );
+  if (gr && zoom === 35) activeIndex = 0;
+  steps.forEach((n, i) => {
+    const b = wrap.children[i],
+      picked = i === activeIndex,
+      value = picked ? zoom : n;
+    const display = gr
+      ? "<span>" + value + '<small class="mm">mm</small></span>'
+      : value + (picked ? "×" : "");
+    if (b.dataset.display !== display) {
+      b.dataset.display = display;
+      b.innerHTML = display;
+    }
+    active(b, picked);
+  });
   transform();
+  if (!$("zoomDial").hidden) drawDial();
 }
 let lastFocal = 0,
   lastTime = -1000;
@@ -478,21 +499,180 @@ function grTap(base, alt) {
   zoomDraw();
 }
 function setZ(n) {
-  if (video && options9.lock) return;
+  if ((video && options9.lock) || !Number.isFinite(n)) return;
   stopSuggestion();
   const prevLevel = correctionLevel();
   zoom =
     mode === "gr"
-      ? n > 34
-        ? 40
-        : 28
-      : clamp(Math.round(n * 10) / 10, front || mode === "people" ? 1 : 0.6, front ? 2 : 6);
+      ? clamp(Math.round(n), 14, Math.round(20 * grBase))
+      : clamp(Math.round(n * (n < 1 ? 100 : 10)) / (n < 1 ? 100 : 10), front ? 1 : rearMin, front ? 10 : 20);
   zoomDraw();
   if (prevLevel !== correctionLevel()) {
     swatches();
     paint();
   }
 }
+let dialTimer = 0;
+const dial = $("zoomDial");
+function hideDial() {
+  clearTimeout(dialTimer);
+  dial.hidden = true;
+}
+function showDial(delay = 1450) {
+  clearTimeout(dialTimer);
+  const opening = dial.hidden;
+  dial.hidden = false;
+  drawDial();
+  if (opening)
+    animate(
+      dial,
+      [
+        { opacity: 0.45, transform: "translateY(10px)" },
+        { opacity: 1, transform: "translateY(0)" },
+      ],
+      165,
+    );
+  if (delay) dialTimer = setTimeout(hideDial, delay);
+}
+function drawDial() {
+  const w = dial.clientWidth;
+  if (!w) return;
+  if (dial.width !== w * 2) {
+    dial.width = w * 2;
+    dial.height = 236;
+  }
+  const ctx = dial.getContext("2d"),
+    cx = w / 2,
+    r = w * 0.72,
+    cy = r + 49;
+  const z = mode === "gr" ? zoom / grBase : zoom;
+  const low = front ? 1 : rearMin,
+    high = front ? 10 : 20;
+  ctx.setTransform(2, 0, 0, 2, 0, 0);
+  ctx.clearRect(0, 0, w, 118);
+  ctx.fillStyle = "#101113dd";
+  ctx.beginPath();
+  ctx.arc(cx, cy, r, 0, 2 * Math.PI);
+  ctx.fill();
+  ctx.fillStyle = "#111214eb";
+  ctx.beginPath();
+  ctx.roundRect(cx - 44, 3, 88, 35, 18);
+  ctx.fill();
+  ctx.fillStyle = "#ffb500";
+  ctx.font = "600 18px sans-serif";
+  ctx.textAlign = "center";
+  ctx.fillText(mode === "gr" ? "≈" + zoom + " mm" : zoom + "×", cx, 27);
+  ctx.lineWidth = 1;
+  for (let k = -12; k < 55; k++) {
+    const f = 2 ** (k / 12),
+      angle = (Math.log2(f / z) * 94) / r;
+    if (f < low || f > high || Math.abs(angle) > 0.9) continue;
+    const sin = Math.sin(angle),
+      cos = Math.cos(angle),
+      end = r - (k % 6 === 0 ? 17 : 11);
+    ctx.strokeStyle = k % 6 === 0 ? "#efefef" : "#858588";
+    ctx.beginPath();
+    ctx.moveTo(cx + sin * (r - 4), cy - cos * (r - 4));
+    ctx.lineTo(cx + sin * end, cy - cos * end);
+    ctx.stroke();
+  }
+  ctx.font = "12px sans-serif";
+  ctx.fillStyle = "white";
+  for (const f of [rearMin, 1, 2, 3, 4, 6, 10, 15, 20]) {
+    const a = (Math.log2(f / z) * 94) / r;
+    if (f < low || f > high || Math.abs(a) > 0.82) continue;
+    ctx.fillText(f, cx + (r - 31) * Math.sin(a), cy - (r - 31) * Math.cos(a) + 4);
+  }
+  ctx.fillStyle = "#ffb500";
+  ctx.fillRect(cx - 1.25, 45, 2.5, 22);
+  dial.setAttribute("aria-valuemin", mode === "gr" ? 14 : low);
+  dial.setAttribute("aria-valuemax", mode === "gr" ? Math.round(20 * grBase) : high);
+  dial.setAttribute("aria-valuenow", zoom);
+}
+function bindZoomDrag(el, arc) {
+  let state = null,
+    hold = 0,
+    suppress = false;
+  el.addEventListener("pointerdown", (e) => {
+    if (!e.isPrimary || e.button !== 0 || (video && options9.lock)) return;
+    suppress = false;
+    clearTimeout(dialTimer);
+    e.target.setPointerCapture(e.pointerId);
+    const rect = el.getBoundingClientRect(),
+      scale = el.clientWidth / rect.width;
+    state = { id: e.pointerId, x: e.clientX, y: e.clientY, zoom, rect, scale };
+    if (!arc)
+      hold = setTimeout(() => {
+        if (state) {
+          suppress = true;
+          showDial(0);
+        }
+      }, 310);
+  });
+  el.addEventListener("pointermove", (e) => {
+    if (!state || state.id !== e.pointerId) return;
+    const dx = (e.clientX - state.x) * state.scale,
+      dy = (e.clientY - state.y) * state.scale;
+    if (!state.axis) {
+      if (Math.hypot(dx, dy) < 6) return;
+      state.axis = !arc && Math.abs(dy) > Math.abs(dx) ? "y" : "x";
+      el.setPointerCapture(e.pointerId);
+      clearTimeout(hold);
+      suppress = true;
+      lastTime = -1000;
+      showDial(0);
+    }
+    let step = (state.axis === "y" ? -dy : dx) / 94;
+    if (arc) {
+      const r = el.clientWidth * 0.72;
+      const turn = (x, y) =>
+        (Math.atan2(
+          (x - state.rect.left) * state.scale - el.clientWidth / 2,
+          r + 49 - (y - state.rect.top) * state.scale,
+        ) *
+          r) /
+        94;
+      step = turn(e.clientX, e.clientY) - turn(state.x, state.y);
+    }
+    setZ(state.zoom * 2 ** step);
+  });
+  function end(e) {
+    if (!state || e.pointerId !== state.id) return;
+    clearTimeout(hold);
+    state = null;
+    if (!dial.hidden) showDial();
+  }
+  window.addEventListener("pointerup", end);
+  window.addEventListener("pointercancel", end);
+  el.addEventListener(
+    "click",
+    (e) => {
+      if (suppress && e.detail) {
+        e.stopImmediatePropagation();
+        suppress = false;
+      }
+    },
+    true,
+  );
+  el.addEventListener(
+    "wheel",
+    (e) => {
+      e.preventDefault();
+      setZ(zoom * 2 ** (-Math.sign(e.deltaY) / 6));
+      showDial();
+    },
+    { passive: false },
+  );
+}
+bindZoomDrag($("zoom"), false);
+bindZoomDrag(dial, true);
+dial.onkeydown = (e) => {
+  if (e.key === "Escape") return hideDial();
+  if (!["ArrowLeft", "ArrowRight", "ArrowDown", "ArrowUp"].includes(e.key)) return;
+  e.preventDefault();
+  setZ(zoom * 2 ** (["ArrowLeft", "ArrowDown"].includes(e.key) ? -1 / 6 : 1 / 6));
+  showDial();
+};
 function center() {
   const b = q("#modes [aria-pressed=true]");
   if (!b) return;
@@ -515,6 +695,7 @@ function tabs() {
 }
 // Only GR and XPan keep their own selections. Return to the last everyday look when leaving.
 function change(k) {
+  hideDial();
   stopSuggestion();
   closeSheet();
   if (busy()) return;
@@ -783,6 +964,7 @@ listen("flip", () => {
   if (mode === "gr") return openPalette();
   if (busy()) return;
   if (quickOpen()) quickPalette(false);
+  hideDial();
   front = !front;
   zoom = 1;
   ex = 0;
@@ -800,7 +982,7 @@ function cropScene() {
     img = $("scene"),
     r = mode === "xpan" ? 65 / 24 : v.clientWidth / v.clientHeight;
   const out = document.createElement("canvas"),
-    scale = mode === "gr" ? zoom / 28 : front ? zoom : zoom < 1 ? 1 + (zoom - 0.6) * 0.475 : 1.19 * zoom;
+    scale = zoomScale();
   const w = Math.min(img.width, img.height * r) / scale,
     h = w / r;
   out.width = Math.round(w);
@@ -953,7 +1135,10 @@ view.onpointerdown = (e) => {
 view.onpointermove = (e) => {
   if (!activePointers.has(e.pointerId)) return;
   activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
-  if (activePointers.size === 2 && span) setZ((base * distance()) / span);
+  if (activePointers.size === 2 && span) {
+    setZ((base * distance()) / span);
+    showDial();
+  }
 };
 view.onpointercancel = (e) => activePointers.delete(e.pointerId);
 view.onpointerup = (e) => {
@@ -1134,3 +1319,5 @@ if (mode === "photo" && !quickOpen()) {
   if (query.get("settings") === "video") preferences(2);
   if (query.get("menu") === "1") quickMenu();
 }
+
+if (query.get("dial") === "1" && !quickOpen()) showDial(4500);

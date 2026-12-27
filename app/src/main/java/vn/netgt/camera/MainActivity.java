@@ -94,6 +94,95 @@ public final class MainActivity extends Activity implements TextureView.SurfaceT
   StreamConfigurationMap streams;
   CameraDevice device;
   Vendor vendor;
+  // One capability snapshot per opened camera. Never offer a mode until its
+  // JPEG and preview sizes have been checked together.
+  final Set<Integer> extensions = new HashSet<>();
+  final Map<String, String> seenLenses = new LinkedHashMap<>();
+  final PreviewTiming timing = new PreviewTiming();
+
+  boolean hasExtension(int m) {
+    return m == mode && vendor != null || extensions.contains(m);
+  }
+
+  void discoverExtensions(int ticket, String camera) {
+    extensions.clear();
+    diagnostics.execute(
+        () -> {
+          try {
+            Set<Integer> found =
+                Vendor.timed(
+                    () -> {
+                      Set<Integer> modes = new HashSet<>();
+                      CameraExtensionCharacteristics ext =
+                          cm.getCameraExtensionCharacteristics(camera);
+                      for (int m : new int[] {PHOTO, NIGHT, PEOPLE}) {
+                        try {
+                          if (Vendor.query(ext, m) != null) modes.add(m);
+                        } catch (Exception | LinkageError unsupported) {
+                          /* This mode is optional. */
+                        }
+                      }
+                      return modes;
+                    },
+                    4500);
+            ui.post(
+                () -> {
+                  if (generation == ticket && camera.equals(id) && resumed)
+                    extensions.addAll(found);
+                });
+          } catch (Exception unavailable) {
+            /* Regular capture stays available. */
+          }
+        });
+  }
+
+  void toggleExtension() {
+    if (blocked() || !ready) return;
+    if (vendor != null) {
+      stopVendor();
+      configure();
+    } else if (hasExtension(mode)) queryVendor();
+  }
+
+  boolean largerJpeg() {
+    if (streams == null) return false;
+    try {
+      Size[] normal = streams.getOutputSizes(ImageFormat.JPEG);
+      if (normal == null) return false;
+      boolean regular = false, large = false;
+      for (Size size : normal)
+        if (area(size) > 16500000) large = true;
+        else regular = true;
+      return regular && large;
+    } catch (RuntimeException unsupported) {
+      return false;
+    }
+  }
+
+  boolean canProtect() {
+    if (cc == null || !can(CONTROL_AE_EXPOSURE_COMPENSATION) || evRange().getLower() >= 0)
+      return false;
+    Rational step = cc.get(CONTROL_AE_COMPENSATION_STEP);
+    return step != null && step.floatValue() > 0 && step.floatValue() <= .51f;
+  }
+
+  void toggleProtect() {
+    if (mode != PHOTO || !canProtect() || vendor != null || blocked()) return;
+    boolean was = protect;
+    int oldEv = ev;
+    protect = !was;
+    ev = 0;
+    releaseGuard();
+    if (!repeat()) {
+      protect = was;
+      ev = oldEv;
+      repeat();
+    }
+    prefs.edit().putBoolean("protect", protect).apply();
+    showEV();
+    say(protect ? "Giữ vùng sáng khi cần · EV tự động" : "Đã tắt giữ vùng sáng");
+  }
+
   CameraCaptureSession session;
   ImageReader reader;
   Surface screen;
@@ -132,9 +221,9 @@ public final class MainActivity extends Activity implements TextureView.SurfaceT
   OrientationEventListener orientation;
   TextureView texture;
   FrameLayout stage, frame;
-  TextView message, hud, quality, camName, evLabel, zoomValue, reportButton;
+  TextView message, hud, quality, camName, evLabel, reportButton;
   TextView[] tabs = new TextView[MODES.length];
-  LinearLayout zoomRow;
+  ZoomRail zoomRow;
   SeekBar exposure;
   Glyph shutter, guide, grid, tune, flip, album;
   MediaFiles last;
@@ -518,6 +607,7 @@ public final class MainActivity extends Activity implements TextureView.SurfaceT
 
   @Override
   protected void onDestroy() {
+    previewEffect.close();
     io.shutdown();
     diagnostics.shutdownNow();
     super.onDestroy();
@@ -552,7 +642,10 @@ public final class MainActivity extends Activity implements TextureView.SurfaceT
 
   @Override
   public void onSurfaceTextureUpdated(SurfaceTexture t) {
-    layout.framing.update(SystemClock.elapsedRealtime());
+    long stamp = SystemClock.elapsedRealtime();
+    if (resumed && ready && !busy) timing.frame(stamp);
+    else timing.breakStream();
+    layout.framing.update(stamp);
     // Reverse landscape can change without a configuration or size change.
     if (mode == XPAN && layout.lastDegrees != layout.degrees()) layout.fitPan();
     if (vendor != null
@@ -565,16 +658,16 @@ public final class MainActivity extends Activity implements TextureView.SurfaceT
         || torch
         || !resumed) return;
     long now = SystemClock.elapsedRealtime();
-    if (now - sampled < 750) return;
+    if (now - sampled < 750 || zoomRow.dial.isShown() || layout.framing.scan != null) return;
     sampled = now;
     Rational step = cc.get(CONTROL_AE_COMPENSATION_STEP);
     if (step == null
         || step.floatValue() <= 0
         || step.floatValue() > .51f
         || evRange().getLower() >= 0) return;
-    Bitmap tiny = null;
     try {
-      tiny = texture.getBitmap(48, 64);
+      if (meterBitmap == null) meterBitmap = Bitmap.createBitmap(48, 64, Bitmap.Config.ARGB_8888);
+      Bitmap tiny = texture.getBitmap(meterBitmap);
       if (tiny == null) return;
       tiny.getPixels(meterPixels, 0, 48, 0, 0, 48, 64);
       int direction = Tone.meter(meterPixels);
@@ -598,10 +691,10 @@ public final class MainActivity extends Activity implements TextureView.SurfaceT
       releaseGuard();
       showEV();
       repeat();
-    } finally {
-      if (tiny != null) tiny.recycle();
     }
   }
+
+  Bitmap meterBitmap;
 
   void releaseGuard() {
     autoEv = 0;
@@ -689,6 +782,7 @@ public final class MainActivity extends Activity implements TextureView.SurfaceT
       ev = evRange().clamp(ev);
       opening = true;
       int ticket = ++generation;
+      discoverExtensions(ticket, id);
       banner("Đang mở camera…");
       refresh();
       cm.openCamera(
@@ -752,6 +846,9 @@ public final class MainActivity extends Activity implements TextureView.SurfaceT
   }
 
   void releaseSession() {
+    timing.breakStream();
+    zoomRow.cancel();
+    fastPreview = null;
     layout.framing.stop();
     releaseGuard();
     ++sequence;
@@ -789,6 +886,19 @@ public final class MainActivity extends Activity implements TextureView.SurfaceT
 
   void selectMode(int pos) {
     if (blocked() || pos == mode) return;
+    // A change of photo processing does not by itself require new output surfaces.
+    boolean reuse =
+        ready
+            && session != null
+            && reader != null
+            && vendor == null
+            && mode != VIDEO
+            && pos != VIDEO
+            && !dng()
+            && !highRes
+            && output != null
+            && !waiting;
+    zoomRow.cancel();
     layout.framing.stop();
     layout.quick.close();
     stopVendor();
@@ -808,7 +918,24 @@ public final class MainActivity extends Activity implements TextureView.SurfaceT
       zoom = zoomRange.clamp(mm > 0 ? 28f / mm : 1f);
     } else if (before == PEOPLE || before == GR) zoom = zoomRange.clamp(1f);
     ev = 0;
+    if (reuse && !dng() && output.equals(stillSize())) {
+      releaseGuard();
+      point = null;
+      guide.fx = -1;
+      focusDeadline = 0;
+      ++focusSerial;
+      lastStats = null;
+      autoIso = 100;
+      autoTime = 10000000L;
+      if (repeat()) {
+        fit();
+        refresh();
+        layout.modeMotion(before);
+        return;
+      }
+    }
     refresh();
+    layout.modeMotion(before);
     configure();
   }
 
@@ -860,9 +987,17 @@ public final class MainActivity extends Activity implements TextureView.SurfaceT
     return vendor == null && (mode == PHOTO || mode == PEOPLE) && clarity && !highRes;
   }
 
+  private CameraCharacteristics keyOwner;
+  private Set<CaptureRequest.Key<?>> supportedKeys;
+
   boolean can(CaptureRequest.Key<?> key) {
+    if (cc == null) return false;
     try {
-      return cc.getAvailableCaptureRequestKeys().contains(key);
+      if (keyOwner != cc) {
+        supportedKeys = new HashSet<>(cc.getAvailableCaptureRequestKeys());
+        keyOwner = cc;
+      }
+      return supportedKeys.contains(key);
     } catch (RuntimeException e) {
       return false;
     }
@@ -934,54 +1069,16 @@ public final class MainActivity extends Activity implements TextureView.SurfaceT
   }
 
   String ratio(float f) {
-    return (Math.abs(f - Math.round(f)) < .04 ? fmt("%.0f", f) : fmt("%.1f", f)) + "×";
+    int unit = Math.round(f * 100);
+    if (unit % 100 == 0) return (unit / 100) + "×";
+    if (unit % 10 != 0 && f < 1)
+      return (unit / 100) + "." + (unit % 100 < 10 ? "0" : "") + (unit % 100) + "×";
+    int tenth = Math.round(f * 10);
+    return (tenth / 10) + "." + (tenth % 10) + "×";
   }
 
   void zoomButtons() {
-    zoomRow.removeAllViews();
-    if (cc == null || vendor != null) {
-      zoomRow.setVisibility(View.GONE);
-      return;
-    }
-    float mm = mode == GR ? equivalent() : 0;
-    if (mode == GR && mm > 0 && zoomRange.contains(28f / mm) && zoomRange.contains(40f / mm)) {
-      for (int focal : new int[] {28, 40}) {
-        float target = focal / mm;
-        int alt = focal == 28 ? 35 : 50;
-        boolean cropped = Math.abs(zoom - alt / mm) < .02f;
-        boolean selected = cropped || Math.abs(zoom - target) < .02;
-        TextView item = label("≈" + (cropped ? alt : focal) + " mm", 12, selected ? LIME : INK);
-        if (selected) item.setBackground(bg(0x99000000, 20));
-        item.setOnClickListener(v -> grTap(focal, android.os.SystemClock.uptimeMillis()));
-        zoomRow.addView(item, lp(74, 40, 0));
-      }
-      zoomRow.setVisibility(layout.quick.open ? View.INVISIBLE : View.VISIBLE);
-      return;
-    }
-    List<Float> list = new ArrayList<>();
-    // Keep 0.6x directly reachable even on firmware exposing a wider lower bound.
-    if (zoomRange.contains(.6f)) list.add(.6f);
-    else if (zoomRange.getLower() < .98f) list.add(zoomRange.getLower());
-    for (float f : new float[] {1, 2, 3, 6}) if (zoomRange.contains(f)) list.add(f);
-    int availableDp = getResources().getConfiguration().screenWidthDp - 142;
-    int cell = Math.min(41, Math.max(28, availableDp / (list.size() + 1)));
-    boolean marked = false;
-    for (float f : list) {
-      boolean active = Math.abs(zoom - f) < .02;
-      marked |= active;
-      TextView t = label(active ? ratio(f) : ratio(f).replace("×", ""), 12, active ? LIME : INK);
-      if (active) t.setBackground(bg(0xaa000000, 21));
-      t.setOnClickListener(v -> setZoom(f));
-      zoomRow.addView(t, lp(cell, 40, 0));
-    }
-    if (!marked) {
-      zoomValue = label(ratio(zoom), 13, LIME);
-      zoomRow.addView(zoomValue, lp(cell + 10, 40, 0));
-    }
-    zoomRow.setVisibility(
-        zoomRange.getUpper() > zoomRange.getLower()
-            ? (layout.quick.open ? View.INVISIBLE : View.VISIBLE)
-            : View.GONE);
+    zoomRow.sync();
   }
 
   void grTap(int focal, long now) {
@@ -1008,21 +1105,27 @@ public final class MainActivity extends Activity implements TextureView.SurfaceT
     if (vendor != null || busy || !ready) return;
     if (!Float.isFinite(z)) return;
     if (recording && lockZoom) return;
+    z = zoomRange.clamp(z);
+    if (Math.abs(z - zoom) < .0001f) return;
+    boolean reset = point != null || autoEv != 0;
     layout.framing.stop();
     float previousZoom = zoom;
     autoIso = 100;
     autoTime = 10000000L;
     lastStats = null;
-    zoom = zoomRange.clamp(z);
+    zoom = z;
+    zoomRow.dial.lensName = null;
+    if (reset) fastPreview = null;
+    boolean changedEv = autoEv != 0;
     releaseGuard();
-    showEV();
+    if (changedEv) showEV();
     point = null;
     focusDeadline = 0;
     focusSerial++;
     guide.fx = -1;
     guide.invalidate();
-    zoomButtons();
-    if (session != null && !repeat()) {
+    zoomRow.update(zoom);
+    if (session != null && !repeatZoom()) {
       zoom = previousZoom;
       zoomButtons();
       if (!repeat()) configError();
@@ -1106,15 +1209,10 @@ public final class MainActivity extends Activity implements TextureView.SurfaceT
       option("Khung ảnh · " + FilmPrint.PAPERS[printStyle.paper], this::chooseBorder);
       if (mode != XPAN) option("XPan · khung ngang 65:24", () -> selectMode(XPAN));
     }
-    if (mode == PHOTO || mode == PEOPLE || mode == NIGHT) {
+    if (hasExtension(mode)) {
       option(
           check(vendor != null) + Vendor.title(mode) + " từ ROM · thử Camera2",
-          () -> {
-            if (vendor != null) {
-              stopVendor();
-              configure();
-            } else queryVendor();
-          });
+          this::toggleExtension);
     }
     if (vendor == null) {
       if (mode == VIDEO) {
@@ -1179,15 +1277,8 @@ public final class MainActivity extends Activity implements TextureView.SurfaceT
         }
         if (mode == NIGHT)
           option(check(nightTimer) + "Hẹn 2 giây để giảm rung", () -> nightTimer = !nightTimer);
-        if (mode == PHOTO && evRange().getLower() < 0)
-          option(
-              check(protect) + "Giữ vùng sáng · EV tự động",
-              () -> {
-                protect = !protect;
-                releaseGuard();
-                ev = 0;
-                repeat();
-              });
+        if (mode == PHOTO && canProtect())
+          option(check(protect) + "Giữ vùng sáng · EV tự động", this::toggleProtect);
         if (mode == PHOTO || mode == PEOPLE) {
           option(
               check(clarity && !highRes) + "Trong · giảm màn xám nhẹ",
@@ -1201,12 +1292,13 @@ public final class MainActivity extends Activity implements TextureView.SurfaceT
           option(check(keepBoth) + "Lưu thêm JPEG gốc khi có chỉnh", () -> keepBoth = !keepBoth);
         }
         if (!dng() && mode != XPAN) {
-          option(
-              check(highRes) + "JPEG lớn nhất ở chế độ thường",
-              () -> {
-                highRes = !highRes;
-                configure();
-              });
+          if (largerJpeg())
+            option(
+                check(highRes) + "JPEG lớn nhất ở chế độ thường",
+                () -> {
+                  highRes = !highRes;
+                  configure();
+                });
           if (Probe.has(cc.get(EDGE_AVAILABLE_EDGE_MODES), EDGE_MODE_OFF))
             option(
                 check(reduceEdges) + "Giảm tăng nét của máy",
@@ -1283,6 +1375,7 @@ public final class MainActivity extends Activity implements TextureView.SurfaceT
                 busy = false;
                 banner("");
                 if (result == null) {
+                  extensions.remove(selected);
                   say("ROM chưa cung cấp chế độ này cho camera " + key);
                   refresh();
                   return;
@@ -1445,12 +1538,14 @@ public final class MainActivity extends Activity implements TextureView.SurfaceT
     String sample =
         "camera=" + id + " | " + live + " | " + MODES[mode] + " | " + output + " | " + ratio(zoom);
     String note = lastEvent + (applied() == null ? "" : " | " + applied().metadata());
+    Map<String, String> observations = new LinkedHashMap<>(seenLenses);
+    String pacing = timing.summary();
     reporting = true;
     reportButton.setText("Đang đọc");
     diagnostics.execute(
         () -> {
           try {
-            String data = Probe.read(cm, sample, note);
+            String data = Probe.read(cm, sample, note, observations, pacing);
             MediaFiles out =
                 MediaFiles.save(this, "json", s -> s.write(data.getBytes(StandardCharsets.UTF_8)));
             ui.post(
@@ -1549,9 +1644,9 @@ public final class MainActivity extends Activity implements TextureView.SurfaceT
     if (list != null)
       for (Range<Integer> r : list)
         if (r.getUpper() == 30
-            && r.getLower() >= 15
+            && r.getLower() >= 10
             && r.getLower() < 30
-            && (pick == null || r.getLower() < pick.getLower())) pick = r;
+            && (pick == null || r.getLower() > pick.getLower())) pick = r;
     return pick;
   }
 
@@ -1740,6 +1835,7 @@ public final class MainActivity extends Activity implements TextureView.SurfaceT
 
   void configError() {
     if (vendor != null) {
+      extensions.remove(mode);
       stopVendor();
       busy = false;
       releaseSession();
@@ -1896,7 +1992,24 @@ public final class MainActivity extends Activity implements TextureView.SurfaceT
     return b;
   }
 
+  // A built CaptureRequest is immutable. Reuse only its builder for consecutive zoom updates.
+  private CaptureRequest.Builder fastPreview;
+
+  private boolean repeatZoom() {
+    if (!ready || session == null || !can(CONTROL_ZOOM_RATIO)) return false;
+    try {
+      if (fastPreview == null) fastPreview = previewRequest();
+      fastPreview.set(CONTROL_ZOOM_RATIO, zoom);
+      session.setRepeatingRequest(fastPreview.build(), stats, ui);
+      return true;
+    } catch (Exception refused) {
+      fastPreview = null;
+      return false;
+    }
+  }
+
   boolean repeat() {
+    fastPreview = null;
     if (!ready || session == null) return false;
     try {
       session.setRepeatingRequest(previewRequest().build(), stats, ui);
@@ -1916,6 +2029,8 @@ public final class MainActivity extends Activity implements TextureView.SurfaceT
           if (s != session) return;
           Float actualZoom = result.get(CaptureResult.CONTROL_ZOOM_RATIO);
           if (actualZoom != null && Math.abs(actualZoom - zoom) > .04f) return;
+          Float requestedZoom = r.get(CONTROL_ZOOM_RATIO);
+          if (requestedZoom != null && Math.abs(requestedZoom - zoom) > .005f) return;
           if (focusDeadline != 0
               && Integer.valueOf(focusSerial).equals(r.getTag())
               && result.getFrameNumber() >= triggerFrame) {
@@ -1963,9 +2078,35 @@ public final class MainActivity extends Activity implements TextureView.SurfaceT
                   + result.get(CaptureResult.EDGE_MODE)
                   + " | NR="
                   + result.get(CaptureResult.NOISE_REDUCTION_MODE);
-          if (!recording) hud.setText(caption + (lens != null ? "   · " + lens : ""));
+          if (zoomRow.dial.isShown()) {
+            zoomRow.dial.lensName = moduleLabel(lens);
+            zoomRow.dial.invalidate();
+          }
+          if (lens != null || modules.isEmpty()) {
+            String physical = lens == null ? id : lens;
+            seenLenses.put(
+                id + "/" + physical,
+                live + " | zoom=" + (actualZoom == null ? "≈" + ratio(zoom) : ratio(actualZoom)));
+          }
+          if (!recording && hud.isShown())
+            hud.setText(caption + (lens != null ? "   · " + lens : ""));
         }
       };
+
+  String moduleLabel(String physicalId) {
+    if (physicalId == null) return null;
+    CameraCharacteristics info = modules.get(physicalId);
+    if (info == null) return null;
+    try {
+      float equiv = Shot.focal(info, null);
+      if (equiv <= 0) return null;
+      Optics.Lens lens = Optics.lens(Probe.back(info), equiv, zoom);
+      Float min = info.get(CameraCharacteristics.LENS_INFO_MINIMUM_FOCUS_DISTANCE);
+      return Shot.label(lens) + (min != null && min == 0 ? " · nét cố định" : "");
+    } catch (RuntimeException incomplete) {
+      return null;
+    }
+  }
 
   boolean nearLimit(CaptureResult r) {
     if (r == null || cc == null) return false;
@@ -2044,8 +2185,10 @@ public final class MainActivity extends Activity implements TextureView.SurfaceT
     boolean dim = FocusPolicy.dim(autoIso, autoTime) || mode == NIGHT;
     Rect box = FocusPolicy.box(a, cx, cy, zoom >= 2.9f, near, dim);
     point = new MeteringRectangle[] {new MeteringRectangle(box, 900)};
+    zoomRow.cancel();
     guide.fx = x;
     guide.fy = y;
+    guide.focusStarted = SystemClock.uptimeMillis();
     guide.focusColor = Glyph.LIME;
     guide.invalidate();
     int token = ++focusSerial;
@@ -2116,12 +2259,19 @@ public final class MainActivity extends Activity implements TextureView.SurfaceT
 
   void shoot() {
     if (!ready || busy) return;
+    zoomRow.flush();
+    zoomRow.cancel();
+    if (!ready || busy) return;
     if (recording) {
       finishVideo(true);
       return;
     }
     if (mode == VIDEO) {
       startVideo();
+      return;
+    }
+    if (pendingJpegs >= 2) {
+      say("Đang lưu hai ảnh · Đợi một chút");
       return;
     }
     busy = true;
@@ -2222,6 +2372,53 @@ public final class MainActivity extends Activity implements TextureView.SurfaceT
   }
 
   boolean waiting;
+  // Only compressed JPEGs with owned bytes are queued. Keep DNG, extensions
+  // and full-resolution streams exclusive until the ImageReader can be released.
+  int pendingJpegs;
+  int latestMediaTicket = -1;
+
+  void queuedJpeg() {
+    pendingJpegs++;
+    busy = false;
+    album.saving = true;
+    album.setContentDescription("Đang lưu " + pendingJpegs + " ảnh");
+    album.invalidate();
+    banner("");
+    refresh();
+  }
+
+  void finishJpeg() {
+    pendingJpegs--;
+    album.saving = pendingJpegs > 0;
+    album.setContentDescription(album.saving ? "Đang lưu ảnh" : "Mở ảnh hoặc video vừa lưu");
+    album.invalidate();
+  }
+
+  void remember(int ticket, MediaFiles f) {
+    if (ticket < latestMediaTicket) return;
+    latestMediaTicket = ticket;
+    last = f;
+    album.thumb = null;
+    album.invalidate();
+    if (io.isShutdown() || f.filename.endsWith(".dng")) return;
+    io.execute(
+        () -> {
+          try {
+            Bitmap thumb = getContentResolver().loadThumbnail(f.uri, new Size(160, 160), null);
+            if (thumb == null) return;
+            ui.post(
+                () -> {
+                  if (!isDestroyed() && last == f) {
+                    album.thumb = thumb;
+                    album.invalidate();
+                    Motion.enter(album, 0, dp(6));
+                  }
+                });
+          } catch (Exception | OutOfMemoryError unavailable) {
+            /* Keep the gallery icon. */
+          }
+        });
+  }
 
   void photoError(String msg, Exception e) {
     waiting = false;
@@ -2271,6 +2468,11 @@ public final class MainActivity extends Activity implements TextureView.SurfaceT
       final Look look = shot == null ? null : shot.look;
       request = null;
       boolean edit = process(), portrait = mode == PEOPLE, both = keepBoth;
+      boolean background =
+          vendor == null
+              && !highRes
+              && bytes.length <= (16 << 20)
+              && free - bytes.length >= (96L << 20);
       io.execute(
           () -> {
             try {
@@ -2284,14 +2486,27 @@ public final class MainActivity extends Activity implements TextureView.SurfaceT
                       look,
                       shot == null ? null : shot.resolve(),
                       shot == null ? Engine.GT : shot.engine);
-              ui.post(() -> saved(ticket, saved.file, saved.status));
+              ui.post(
+                  () -> {
+                    if (background) {
+                      finishJpeg();
+                      remember(ticket, saved.file);
+                      event(saved.status + " · " + saved.file.filename);
+                      if (ticket == captureIndex && !busy && !recording)
+                        say("Đã lưu · " + saved.status);
+                    } else saved(ticket, saved.file, saved.status);
+                  });
             } catch (Exception e) {
               ui.post(
                   () -> {
-                    if (ticket == captureIndex) photoError("Không lưu được ảnh", e);
+                    if (background) {
+                      finishJpeg();
+                      failure("Không lưu được ảnh", e);
+                    } else if (ticket == captureIndex) photoError("Không lưu được ảnh", e);
                   });
             }
           });
+      if (background) queuedJpeg();
     } catch (Exception e) {
       photoError("Lỗi đọc ảnh", e);
     } finally {
@@ -2385,7 +2600,7 @@ public final class MainActivity extends Activity implements TextureView.SurfaceT
   }
 
   void saved(int ticket, MediaFiles f, String text) {
-    last = f;
+    remember(ticket, f);
     event(text + " · " + f.filename);
     if (ticket != captureIndex) return;
     busy = false;
@@ -2486,7 +2701,7 @@ public final class MainActivity extends Activity implements TextureView.SurfaceT
       if (save)
         try {
           clip.commit();
-          last = clip;
+          remember(captureIndex, clip);
           event("MP4 " + clip.filename);
           say("Đã lưu video");
         } catch (Exception e) {

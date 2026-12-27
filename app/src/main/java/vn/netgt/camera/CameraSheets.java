@@ -74,6 +74,7 @@ final class CameraSheets {
   }
 
   void menu(boolean modes) {
+    a.zoomRow.cancel();
     a.layout.framing.stop();
     FrameLayout veil = new FrameLayout(a);
     veil.setOnClickListener(v -> close());
@@ -96,16 +97,24 @@ final class CameraSheets {
             : new String[] {
               "Tỷ lệ khung", "Góc chụp", "HDR", "Hẹn giờ", "Chi tiết", "Hình mờ", "Cài đặt"
             };
+    boolean hdr = a.hasExtension(PHOTO);
+    if (!modes && !hdr) names[2] = "Giữ sáng";
     int[] kinds =
         modes
             ? new int[] {LENS, SHUTTER, SOFT, PALETTE, TUNE, FRAME, OPEN, GRID}
-            : new int[] {FORMAT, MARK, HDR, CLOCK, STACK, STAMP, GEAR};
+            : new int[] {FORMAT, MARK, hdr ? HDR : LIGHT, CLOCK, STACK, STAMP, GEAR};
     int[] modesBySlot = {NIGHT, PHOTO, PEOPLE, GR, PRO, XPAN, VIDEO, PHOTO};
     for (int row = 0; row < 2; row++) {
       LinearLayout line = a.line(false);
       for (int col = 0; col < 4; col++) {
         int i = row * 4 + col;
-        if (i == names.length) {
+        if (i >= names.length
+            || (modes && i == 7 && !a.largerJpeg())
+            || (!modes
+                && ((i == 2 && !hdr && !a.canProtect())
+                    || (i == 4 && a.adapt == Optics.Light.OFF)
+                    || (a.vendor != null && i != 2 && i != 3 && i != 6)
+                    || (!a.canColor() && (i == 0 || i == 4 || i == 5))))) {
           line.addView(new View(a), a.lp(0, 1, 1));
           continue;
         }
@@ -117,7 +126,7 @@ final class CameraSheets {
                 : i == 0
                     ? a.square()
                     : i == 2
-                        ? a.vendor != null
+                        ? (hdr ? a.vendor != null : a.protect)
                         : i == 3
                             ? a.timerSeconds > 0
                             : i == 4 ? a.detail : i == 5 && a.printStyle.paper != 0;
@@ -149,13 +158,15 @@ final class CameraSheets {
                   a.configure();
                   a.refresh();
                 } else a.selectMode(modesBySlot[key]);
-              } else shortcut(key);
+              } else if (key == 2 && !hdr) a.toggleProtect();
+              else shortcut(key);
             });
         line.addView(tile, a.lp(0, modes ? 92 : 104, 1));
       }
       card.addView(line, a.lp(-1, -2, 0));
     }
     present(veil, false);
+    Motion.enter(card, 0, a.dp(52));
     if (!modes) {
       a.tune.setSelected(true);
       a.tune.setBackground(a.bg(Color.WHITE, 24));
@@ -178,10 +189,7 @@ final class CameraSheets {
         a.layout.framing.toggle();
         break;
       case 2:
-        if (a.vendor != null) {
-          a.stopVendor();
-          a.configure();
-        } else a.queryVendor();
+        a.toggleExtension();
         break;
       case 3:
         timer();
@@ -223,6 +231,7 @@ final class CameraSheets {
 
   void settings(int tab) {
     if (a.blocked()) return;
+    a.zoomRow.cancel();
     a.layout.framing.stop();
     LinearLayout root = a.line(true);
     root.setBackgroundColor(Color.BLACK);
@@ -260,6 +269,7 @@ final class CameraSheets {
     root.addView(scroll, a.lp(-1, 0, 1));
     showTab(tab);
     present(root, true);
+    Motion.enter(root, a.dp(28), 0);
   }
 
   LinearLayout group(String label) {
@@ -347,6 +357,7 @@ final class CameraSheets {
   }
 
   void showTab(int which) {
+    if (which != page && list.isShown()) Motion.enter(list, (which > page ? 1 : -1) * a.dp(25), 0);
     page = which;
     for (int i = 0; i < 3; i++) {
       tabs[i].setSelected(i == (which == 3 ? 0 : which));
@@ -376,7 +387,7 @@ final class CameraSheets {
           "Khi có chỉnh sửa",
           a.keepBoth,
           () -> save("both", a.keepBoth = !a.keepBoth));
-      pick(g, "Định dạng", "Nâng cao", this::advanced);
+      pick(g, "Tùy chỉnh nâng cao", MODES[a.mode], this::advanced);
       LinearLayout h = group("Tính năng thuận tiện");
       int action = a.prefs.getInt("volume", 0);
       pick(
@@ -441,39 +452,52 @@ final class CameraSheets {
             close();
             timer();
           });
-      pick(
-          g,
-          "Tiêu cự ống kính",
-          a.ratio(a.zoom),
-          () -> {
-            close();
-            if (a.cc != null) a.chooseCamera();
-          });
-      toggle(
-          g,
-          "Chỉnh ảnh tự động",
-          "Mô hình cục bộ ước lượng màn trắng trên JPEG. Giới hạn tăng nét khi thiếu sáng.",
-          a.automaticEdit,
-          () -> save("smartEdit", a.automaticEdit = !a.automaticEdit));
+      if (a.mode != PHOTO && a.hasExtension(a.mode))
+        pick(
+            g,
+            Vendor.title(a.mode) + " từ ROM",
+            a.vendor != null ? "Bật" : "Tắt",
+            () -> {
+              close();
+              a.toggleExtension();
+            });
+      if (a.vendor == null && a.zoomRange.getUpper() > a.zoomRange.getLower())
+        pick(
+            g,
+            "Tiêu cự ống kính",
+            a.ratio(a.zoom),
+            () -> {
+              close();
+              a.zoomRow.openDial();
+            });
+      if (a.clarity && a.adapt != Optics.Light.OFF)
+        toggle(
+            g,
+            "Ước lượng màn trắng",
+            "Tự điều chỉnh mức giảm màn trắng trên JPEG ở Ảnh và Chân dung.",
+            a.automaticEdit,
+            () -> save("smartEdit", a.automaticEdit = !a.automaticEdit));
       toggle(
           g,
           "Giảm màn trắng",
           "Bảo vệ vùng sáng và màu da.",
           a.clarity,
           () -> save("tone", a.clarity = !a.clarity));
-      toggle(
-          g,
-          "Chi tiết phong cảnh",
-          "Giữ kết cấu, hạn chế quầng sáng.",
-          a.detail,
-          () -> save("detail", a.detail = !a.detail));
-      toggle(
-          g,
-          "Cảnh đêm tự động",
-          "Điều chỉnh khử nhiễu theo ISO và thời gian phơi khi hồ sơ ở Tự động.",
-          a.autoNight,
-          () -> save("autoNight", a.autoNight = !a.autoNight));
-      pick(g, "Tùy chỉnh nâng cao", "", this::advanced);
+      if (a.adapt != Optics.Light.OFF)
+        toggle(
+            g,
+            "Chi tiết phong cảnh",
+            "Giữ kết cấu, hạn chế quầng sáng.",
+            a.detail,
+            () -> save("detail", a.detail = !a.detail));
+      if (a.adapt == Optics.Light.AUTO)
+        toggle(
+            g,
+            "Cảnh đêm tự động",
+            "Điều chỉnh khử nhiễu theo ISO và thời gian phơi khi hồ sơ ở Tự động.",
+            a.autoNight,
+            () -> save("autoNight", a.autoNight = !a.autoNight));
+      pick(g, "Tùy chỉnh nâng cao", MODES[a.mode], this::advanced);
     } else {
       LinearLayout g = group("");
       toggle(

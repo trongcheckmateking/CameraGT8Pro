@@ -56,7 +56,10 @@ final class Vendor {
   }
 
   static Vendor query(CameraManager manager, String id, int mode) throws Exception {
-    CameraExtensionCharacteristics ext = manager.getCameraExtensionCharacteristics(id);
+    return query(manager.getCameraExtensionCharacteristics(id), mode);
+  }
+
+  static Vendor query(CameraExtensionCharacteristics ext, int mode) throws Exception {
     int kind = type(mode);
     if (!ext.getSupportedExtensions().contains(kind)) return null;
     return pair(

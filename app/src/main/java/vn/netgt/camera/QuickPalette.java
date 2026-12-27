@@ -194,6 +194,9 @@ final class QuickPalette {
     if (android.os.Build.VERSION.SDK_INT >= 33) registerBack();
     visibility(true);
     a.layout.sync();
+    Motion.enter(metrics, 0, -a.dp(10));
+    Motion.enter(tray, 0, a.dp(30));
+    Motion.enter(badge, 0, a.dp(10));
   }
 
   @android.annotation.TargetApi(33)
@@ -224,7 +227,10 @@ final class QuickPalette {
   }
 
   void step(int dir) {
-    if (editable()) select(a.engine.step(selectedId(), dir));
+    if (editable()) {
+      select(a.engine.step(selectedId(), dir));
+      Motion.enter(badge, dir * a.dp(30), 0);
+    }
   }
 
   void select(int id) {

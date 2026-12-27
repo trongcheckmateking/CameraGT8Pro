@@ -1,0 +1,378 @@
+package vn.netgt.camera;
+
+import static vn.netgt.camera.Glyph.INK;
+import static vn.netgt.camera.Glyph.LIME;
+
+import android.graphics.*;
+import android.os.SystemClock;
+import android.view.*;
+import android.widget.*;
+import java.util.ArrayList;
+
+/** Persistent lens buttons and a continuous, logarithmic zoom dial. */
+final class ZoomRail extends LinearLayout {
+  final MainActivity a;
+  final Dial dial;
+  private final int slop;
+  private float low, high, grMm, startX, startY, startZoom, pending;
+  private int widthDp, pointer = -1;
+  private boolean tracking, moved, vertical, queued;
+  private long nextUpdate;
+  private final ArrayList<Float> stops = new ArrayList<>();
+  private int selected = -2;
+  private final Runnable hide = () -> hideDial();
+  private final Runnable hold =
+      () -> {
+        if (pointer != -1 && allowed()) {
+          tracking = true;
+          reveal();
+        }
+      };
+  private final Runnable apply = () -> flush();
+
+  ZoomRail(MainActivity host) {
+    super(host);
+    a = host;
+    setGravity(Gravity.CENTER);
+    int p = a.dp(3);
+    setPadding(p, p, p, p);
+    slop = ViewConfiguration.get(a).getScaledTouchSlop();
+    dial = new Dial();
+    dial.setVisibility(GONE);
+  }
+
+  private boolean allowed() {
+    return a.ready
+        && !a.busy
+        && a.vendor == null
+        && !(a.recording && a.lockZoom)
+        && a.zoomRange.getUpper() > a.zoomRange.getLower();
+  }
+
+  void sync() {
+    if (a.cc == null || a.vendor != null || a.zoomRange.getUpper() <= a.zoomRange.getLower()) {
+      cancel();
+      setVisibility(GONE);
+      return;
+    }
+    float mm = a.mode == MainActivity.GR ? a.equivalent() : 0;
+    if (mm <= 0 || !a.zoomRange.contains(28f / mm) || !a.zoomRange.contains(40f / mm)) mm = 0;
+    int width = getResources().getConfiguration().screenWidthDp;
+    if (width != widthDp
+        || low != a.zoomRange.getLower()
+        || high != a.zoomRange.getUpper()
+        || grMm != mm) {
+      cancel();
+      widthDp = width;
+      low = a.zoomRange.getLower();
+      high = a.zoomRange.getUpper();
+      grMm = mm;
+      build();
+    }
+    if (!allowed() || a.layout.quick.open) cancel();
+    setVisibility(a.layout.quick.open ? INVISIBLE : VISIBLE);
+    update(a.zoom);
+  }
+
+  private void build() {
+    removeAllViews();
+    selected = -2;
+    stops.clear();
+    if (grMm > 0) {
+      stops.add(28f / grMm);
+      stops.add(40f / grMm);
+    } else {
+      if (low < .98f) stops.add(Math.max(low, .6f));
+      for (float f : new float[] {1, 2, 3, 6}) if (a.zoomRange.contains(f)) stops.add(f);
+      if (stops.isEmpty()) stops.add(low);
+    }
+    int cell = Math.max(28, Math.min(grMm > 0 ? 78 : 45, (widthDp - 130) / stops.size()));
+    for (int i = 0; i < stops.size(); i++) {
+      final float z = stops.get(i);
+      final int focal = i == 0 ? 28 : 40;
+      TextView t = a.label("", cell < 42 ? 10 : 12, INK);
+      t.setSingleLine();
+      t.setMaxLines(1);
+      t.setTextSize(
+          android.util.TypedValue.COMPLEX_UNIT_PX,
+          Math.min(t.getTextSize(), cell < 42 ? a.dp(10) : a.dp(12)));
+      t.setOnClickListener(
+          v -> {
+            if (!allowed()) {
+              if (a.recording && a.lockZoom) a.say("Đang khóa zoom khi quay");
+              return;
+            }
+            finish();
+            if (grMm > 0) a.grTap(focal, SystemClock.uptimeMillis());
+            else a.setZoom(z);
+            if (allowed()) {
+              reveal();
+              later(850);
+            }
+          });
+      t.setOnLongClickListener(
+          v -> {
+            openDial();
+            return true;
+          });
+      addView(t, a.lp(cell, 40, 0));
+    }
+  }
+
+  void update(float z) {
+    if (getChildCount() == 0) return;
+    int active = 0;
+    double closest = Double.MAX_VALUE;
+    for (int i = 0; i < stops.size(); i++) {
+      double d = Math.abs(Math.log(z / stops.get(i)));
+      if (d < closest) {
+        closest = d;
+        active = i;
+      }
+    }
+    if (grMm > 0 && Math.abs(z * grMm - 35) < .5f) active = 0;
+    for (int i = 0; i < getChildCount(); i++) {
+      boolean picked = i == active;
+      if (!picked && selected != -2 && selected != i) continue;
+      TextView item = (TextView) getChildAt(i);
+      if (selected != active) {
+        item.setTextColor(picked ? LIME : INK);
+        item.setBackground(picked ? a.bg(0xa8101010, 21) : null);
+      }
+      float f = picked ? z : stops.get(i);
+      String text = grMm > 0 ? "≈" + Math.round(f * grMm) + " mm" : a.ratio(f);
+      if (!picked && grMm == 0) text = text.replace("×", "");
+      if (!text.contentEquals(item.getText())) item.setText(text);
+      if (picked && grMm == 0 && Math.abs(z - stops.get(i)) > .005f)
+        item.setContentDescription(text + " · Chạm về " + a.ratio(stops.get(i)));
+      else item.setContentDescription(text);
+    }
+    selected = active;
+    dial.invalidate();
+  }
+
+  private void hideDial() {
+    dial.setVisibility(GONE);
+  }
+
+  private void later(long delay) {
+    removeCallbacks(hide);
+    postDelayed(hide, delay);
+  }
+
+  private void reveal() {
+    removeCallbacks(hide);
+    if (a.layout.quick.open) return;
+    if (dial.getVisibility() != VISIBLE) {
+      dial.setVisibility(VISIBLE);
+      Motion.enter(dial, 0, a.dp(12));
+    }
+  }
+
+  void openDial() {
+    if (!allowed()) {
+      a.say("Zoom chưa khả dụng trong chế độ này");
+      return;
+    }
+    reveal();
+    later(4200);
+  }
+
+  float target() {
+    return queued ? pending : a.zoom;
+  }
+
+  void input(float z) {
+    if (!allowed() || !Float.isFinite(z)) return;
+    reveal();
+    pending = a.zoomRange.clamp(z);
+    queued = true;
+    dial.invalidate();
+    // Merge touch events at high display refresh rates into one request per preview interval.
+    if (!hasCallbacksScheduled) {
+      hasCallbacksScheduled = true;
+      postDelayed(apply, Math.max(0, nextUpdate - SystemClock.uptimeMillis()));
+    }
+  }
+
+  private boolean hasCallbacksScheduled;
+
+  void flush() {
+    removeCallbacks(apply);
+    hasCallbacksScheduled = false;
+    if (!queued) return;
+    queued = false;
+    if (allowed() && Math.abs(pending - a.zoom) > .0001f) {
+      a.setZoom(pending);
+      nextUpdate = SystemClock.uptimeMillis() + 33;
+    }
+  }
+
+  void finish() {
+    removeCallbacks(hold);
+    pointer = -1;
+    tracking = false;
+    flush();
+    later(1400);
+  }
+
+  void cancel() {
+    removeCallbacks(hold);
+    removeCallbacks(apply);
+    removeCallbacks(hide);
+    pointer = -1;
+    tracking = queued = hasCallbacksScheduled = false;
+    nextUpdate = 0;
+    dial.lensName = null;
+    hideDial();
+  }
+
+  @Override
+  protected void onDetachedFromWindow() {
+    cancel();
+    super.onDetachedFromWindow();
+  }
+
+  @Override
+  public boolean dispatchTouchEvent(MotionEvent e) {
+    // Keep child buttons accessible to TalkBack. A drag never also selects a preset.
+    if (!allowed()) return super.dispatchTouchEvent(e);
+    return gesture(e, false);
+  }
+
+  private boolean gesture(MotionEvent e, boolean arc) {
+    int action = e.getActionMasked();
+    if (action == MotionEvent.ACTION_DOWN) {
+      if (!allowed()) return false;
+      removeCallbacks(hide);
+      pointer = e.getPointerId(0);
+      startX = e.getX();
+      startY = e.getY();
+      startZoom = target();
+      tracking = false;
+      moved = vertical = false;
+      if (!arc) postDelayed(hold, 310);
+      return true;
+    }
+    if (action == MotionEvent.ACTION_CANCEL
+        || action == MotionEvent.ACTION_POINTER_DOWN
+        || e.findPointerIndex(pointer) < 0
+        || !allowed()) {
+      cancel();
+      return true;
+    }
+    float dx = e.getX() - startX, dy = e.getY() - startY;
+    if (action == MotionEvent.ACTION_MOVE || action == MotionEvent.ACTION_UP) {
+      if (!moved && Math.hypot(dx, dy) > slop) {
+        moved = true;
+        tracking = true;
+        vertical = !arc && Math.abs(dy) > Math.abs(dx);
+        removeCallbacks(hold);
+        a.lastGrTap = -1000;
+      }
+      if (moved) {
+        float steps = (vertical ? -dy : dx) / a.dp(94);
+        if (arc) steps = dial.turn(e.getX(), e.getY()) - dial.turn(startX, startY);
+        input((float) (startZoom * Math.pow(2, steps)));
+      }
+      if (action == MotionEvent.ACTION_UP) {
+        boolean click = !tracking && !arc;
+        finish();
+        if (click)
+          for (int i = 0; i < getChildCount(); i++) {
+            View v = getChildAt(i);
+            if (startX >= v.getLeft() && startX < v.getRight()) {
+              v.performClick();
+              break;
+            }
+          }
+      }
+    }
+    return true;
+  }
+
+  final class Dial extends View {
+    final Paint pen = new Paint(Paint.ANTI_ALIAS_FLAG);
+    final float density = getResources().getDisplayMetrics().density;
+    final float[] labels = {.5f, .6f, 1, 2, 3, 4, 6, 10, 15, 20, 30, 60, 100};
+    final RectF badge = new RectF();
+    String lensName;
+
+    Dial() {
+      super(a);
+      setContentDescription("Kéo theo cung để đổi mức zoom");
+    }
+
+    @Override
+    public boolean onTouchEvent(MotionEvent e) {
+      return gesture(e, true);
+    }
+
+    float radius() {
+      return getWidth() * .72f;
+    }
+
+    float centerY() {
+      return radius() + 49 * density;
+    }
+
+    float turn(float x, float y) {
+      return (float) (Math.atan2(x - getWidth() * .5f, centerY() - y) * radius() / (94 * density));
+    }
+
+    @Override
+    protected void onDraw(Canvas c) {
+      float z = target(), d = density, r = radius(), cx = getWidth() / 2f, cy = centerY();
+      pen.setColor(0xdd101113);
+      pen.setStyle(Paint.Style.FILL);
+      c.drawCircle(cx, cy, r, pen);
+      pen.setColor(0xeb111214);
+      badge.set(cx - 44 * d, 3 * d, cx + 44 * d, 38 * d);
+      c.drawRoundRect(badge, 19 * d, 19 * d, pen);
+      pen.setTextAlign(Paint.Align.CENTER);
+      pen.setTextSize(18 * d);
+      pen.setColor(LIME);
+      pen.setTypeface(Typeface.DEFAULT_BOLD);
+      c.drawText(grMm > 0 ? "≈" + Math.round(z * grMm) + " mm" : a.ratio(z), cx, 27 * d, pen);
+      if (lensName != null && !queued) {
+        pen.setTypeface(Typeface.DEFAULT);
+        pen.setTextSize(12 * d);
+        pen.setColor(0xffdedede);
+        c.drawText(lensName, cx, 110 * d, pen);
+      }
+      pen.setStrokeCap(Paint.Cap.ROUND);
+      pen.setStrokeWidth(d);
+      double step = 94 * d / r / Math.log(2);
+      for (int k = -40; k < 160; k++) {
+        double f = Math.pow(2, k / 12.0), angle = Math.log(f / z) * step;
+        if (f < low || f > high || Math.abs(angle) > .89) continue;
+        float sin = (float) Math.sin(angle), cos = (float) Math.cos(angle);
+        float end = r - (k % 6 == 0 ? 17 : 11) * d;
+        pen.setColor(k % 6 == 0 ? 0xffefefef : 0xff858588);
+        c.drawLine(
+            cx + sin * (r - 4 * d), cy - cos * (r - 4 * d), cx + sin * end, cy - cos * end, pen);
+      }
+      pen.setTypeface(Typeface.DEFAULT);
+      pen.setTextSize(12 * d);
+      float last = -99 * d;
+      for (int k = -1; k <= labels.length; k++) {
+        float f = k < 0 ? low : k == labels.length ? high : labels[k];
+        if (k >= 0 && k < labels.length && (f <= low || f >= high)) continue;
+        double angle = Math.log(f / z) * step;
+        if (Math.abs(angle) > .82) continue;
+        float x = cx + (r - 31 * d) * (float) Math.sin(angle);
+        if (x - last < 30 * d) continue;
+        pen.setColor(0xfffafafa);
+        c.drawText(
+            a.ratio(f).replace("×", ""),
+            x,
+            cy - (r - 31 * d) * (float) Math.cos(angle) + 4 * d,
+            pen);
+        last = x;
+      }
+      pen.setColor(LIME);
+      pen.setStrokeWidth(2.5f * d);
+      c.drawLine(cx, cy - r - 4 * d, cx, cy - r + 18 * d, pen);
+    }
+  }
+}

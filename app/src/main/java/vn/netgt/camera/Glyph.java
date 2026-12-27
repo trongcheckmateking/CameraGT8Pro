@@ -32,6 +32,9 @@ final class Glyph extends View {
   boolean movie, recording, gr, dark;
   int focusColor = LIME;
   float fx = -1, fy;
+  boolean saving;
+  Bitmap thumb;
+  long focusStarted;
 
   Glyph(Context c, int shape, String description) {
     super(c);
@@ -59,7 +62,12 @@ final class Glyph extends View {
       if (fx >= 0) {
         p.setColor(focusColor);
         p.setStrokeWidth(1.7f * d);
-        c.drawCircle(fx, fy, 28 * d, p);
+        float progress =
+            android.animation.ValueAnimator.areAnimatorsEnabled()
+                ? Math.min(1f, (android.os.SystemClock.uptimeMillis() - focusStarted) / 180f)
+                : 1;
+        c.drawCircle(fx, fy, (28 + 12 * (1 - progress) * (1 - progress)) * d, p);
+        if (progress < 1) postInvalidateOnAnimation();
         c.drawCircle(fx, fy, 1.8f * d, p);
       }
       return;
@@ -164,6 +172,24 @@ final class Glyph extends View {
           c.drawRect(x * 2.25f - .75f, y * 2.25f - .75f, x * 2.25f + .75f, y * 2.25f + .75f, p);
         }
     } else if (kind == OPEN) {
+      if (saving) {
+        p.setColor(LIME);
+        float start = android.os.SystemClock.uptimeMillis() * .36f % 360;
+        c.drawArc(-20, -20, 20, 20, start, 110, false, p);
+        if (android.animation.ValueAnimator.areAnimatorsEnabled()) postInvalidateOnAnimation();
+        p.setColor(INK);
+      }
+      if (thumb != null) {
+        float size = Math.min(thumb.getWidth(), thumb.getHeight());
+        int x = (int) ((thumb.getWidth() - size) / 2), y = (int) ((thumb.getHeight() - size) / 2);
+        Path clip = new Path();
+        clip.addRoundRect(-15, -15, 15, 15, 5, 5, Path.Direction.CW);
+        c.clipPath(clip);
+        p.setFilterBitmap(true);
+        c.drawBitmap(
+            thumb, new Rect(x, y, x + (int) size, y + (int) size), new RectF(-15, -15, 15, 15), p);
+        return;
+      }
       c.drawRoundRect(-10, -9, 10, 9, 3, 3, p);
       c.drawCircle(4, -3, 1.5f, p);
       Path path = new Path();

@@ -1,15 +1,23 @@
 # CameraGT8Pro
 
-**Nét GT Lab 0.9.0** là ứng dụng Camera2 thử nghiệm cho realme GT 8 Pro nội địa (RMX5200). Bản Android và bản mô phỏng web dùng chung 25 công thức màu sRGB. Mọi xử lý ảnh diễn ra trên thiết bị. Không cần root hay thay ROM.
+**Nét GT Lab 0.10.0** là ứng dụng Camera2 thử nghiệm cho realme GT 8 Pro nội địa (RMX5200). Bản Android và bản mô phỏng web dùng chung 25 công thức màu sRGB. Mọi xử lý ảnh diễn ra trên thiết bị. Không cần root hay thay ROM.
+
+## Vòng zoom và chuyển chế độ
+
+![Vòng zoom 0,67× đến 20× trên bản mô phỏng](docs/zoom.png)
+
+- Chạm một mốc để chuyển thẳng. Kéo ngang trên hàng tiêu cự hoặc kéo lên để tăng zoom, kéo xuống để giảm. Giữ khoảng 0,3 giây để mở vòng zoom rồi rê theo cung tròn. Vẫn có thể chụm hai ngón trên khung ngắm. Mục **Cài đặt → Ảnh → Tiêu cự ống kính** mở vòng này.
+- Hàng tiêu cự lấy giới hạn từ Camera2. Bản mô phỏng dùng dải 0,67× đến 20× của camera sau trên một máy nội địa. Đây là dải zoom được công bố cho ứng dụng, gồm cả phần cắt kỹ thuật số. Tên ống kính trên vòng chỉ hiện khi xác định được từ metadata camera vật lý.
+- **Giữ sáng** tự giảm EV khi vùng sáng có nguy cơ cháy. Mục này xuất hiện nếu ROM thiếu chế độ HDR và hỗ trợ bù sáng. Nét GT chỉ đưa chế độ ROM vào menu khi tìm được cặp kích thước xem trước và JPEG tương thích. Mục **Độ phân giải** chỉ xuất hiện nếu có mức JPEG thường lớn hơn.
+- Khi bộ nhớ cho phép, ứng dụng có thể xử lý tối đa hai tệp JPEG nối tiếp trong nền. Vòng nhỏ trên nút thư viện báo đang lưu. RAW, tệp lớn và chế độ ROM vẫn dùng đường lưu riêng. Chờ thông báo lưu xong trước khi buộc dừng ứng dụng.
+- [Cách kiểm tra nhịp khung ngắm và ống kính](docs/zoom.md). [Giao diện và tài liệu đối chiếu từ bản 0.9.0](docs/coloros.md).
 
 ## Gợi ý góc chụp và lấy nét
-
-![Gợi ý góc chụp, menu sáu chấm và cài đặt ảnh trên bản mô phỏng](docs/angles.png)
 
 - Chạm **ô vuông bên trái nút sáu chấm**. Giữ yên máy đến khi quét xong. Nếu tìm được vùng nổi bật, chấm vàng đánh dấu tâm vùng đó và vòng trắng chỉ vị trí gợi ý. Trên Android, dịch máy theo mũi tên rồi chạm dòng gợi ý để đo lại. App giữ nguyên mức zoom.
 - Vào **Sáu chấm → Cài đặt → Chung → Trợ giúp về bố cục** để đổi lưới 3 × 3. Chạm ô vuông dưới khung ngắm bên phải để mở bảng màu.
 - Chạm vật gần hoặc xa để đặt điểm đo. Khi Camera2 hỗ trợ, vòng chuyển xanh khi đã khóa nét và đỏ khi không khóa được. App có thể gợi ý lùi máy nếu ống kính đã ở gần giới hạn lấy nét.
-- Vào **Cài đặt → Ảnh** để bật **Chỉnh ảnh tự động** cùng **Giảm màn trắng**. Bật **Lưu thêm JPEG gốc** ở thẻ **Chung** để so sánh. Mô hình nhỏ chạy tại máy chỉ ước lượng mức chỉnh màn trắng trên JPEG hỗ trợ, khi hồ sơ ống kính hoạt động.
+- Vào **Cài đặt → Ảnh** để bật **Ước lượng màn trắng** cùng **Giảm màn trắng**. Bật **Lưu thêm JPEG gốc** ở thẻ **Chung** để so sánh. Mô hình nhỏ chạy tại máy chỉ ước lượng mức chỉnh màn trắng trên JPEG hỗ trợ, khi hồ sơ ống kính hoạt động.
 
 Xem [nguồn chính thức của realme và OPPO, các giới hạn của bản 0.9.0 và cách thử trên máy](docs/coloros.md).
 
@@ -56,7 +64,7 @@ Chạm nút ở góc trái dưới khung ngắm hoặc **Khung** trong XPan. N�
 | Cảnh | Bắt đầu từ | Gợi ý |
 | --- | --- | --- |
 | So với ảnh máy lúc mới mua | GT tự nhiên, 1× | Chụp cùng một cảnh, so JPEG gốc và JPEG chỉnh nhẹ |
-| Rừng, núi, kiến trúc | 0,6×, L01 hoặc L03 | Bật **Phong cảnh** khi đủ sáng, giữ máy thẳng để đỡ nghiêng nhà |
+| Rừng, núi, kiến trúc | Siêu rộng, L01 hoặc L03 | Bật **Phong cảnh** khi đủ sáng, giữ máy thẳng để đỡ nghiêng nhà |
 | Chân dung | 1× hoặc 3×, H02 hoặc V04 | Dùng **Chân dung** để tránh tăng nét da |
 | Cảnh xa ban ngày | 3×, V03 | Chọn **Phong cảnh**, thử 60–80% cường độ màu |
 | Phố đêm, đèn hiệu | 1×, L05 hoặc C04 | Tắt đèn liên tục. Nếu có chỗ tựa máy, dùng hẹn giờ 2 giây |
@@ -105,7 +113,7 @@ node tools/build.mjs --lut
 bash tests/run.sh
 ```
 
-Mở `dist/index.html` để thử ảnh mẫu hoặc chọn ảnh cục bộ. Mặc định bản mô phỏng mở màn hình Ảnh. Dùng `?camera=1&menu=1` để thử menu sáu chấm hoặc `?camera=1&settings=photo` để mở cài đặt ảnh. Thêm `?camera=1&palette=1&look=C05` để mở Ngọc trai hoặc `?camera=1&palette=1&soft=1` để thử dải ánh sáng. Tham số `camera=1` ẩn thanh đầu trang trên điện thoại dọc. Dùng `?mode=photo&palette=1&engine=3&look=V03` để thử vivo ZEISS. Có thể mở riêng `?mode=xpan` hoặc `?mode=gr`. Bấm chụp rồi mở ảnh thu nhỏ để kiểm tra khung và lưu JPEG mô phỏng. Bản dựng nhúng toàn bộ ảnh và font. Có thể phục vụ bằng `python3 -m http.server 3000 --directory dist`. Tùy chọn `--lut` xuất các tệp Adobe Cube 33³ vào `dist/lut`. Dùng với ảnh sRGB đã hoàn tất chuyển đổi màu. Không áp trực tiếp lên RAW, Log hay HDR.
+Mở `dist/index.html` để thử ảnh mẫu hoặc chọn ảnh cục bộ. Mặc định bản mô phỏng mở màn hình Ảnh. Dùng `?camera=1&dial=1` để hiện vòng zoom. Dùng `?camera=1&menu=1` để thử menu sáu chấm hoặc `?camera=1&settings=photo` để mở cài đặt ảnh. Thêm `?camera=1&palette=1&look=C05` để mở Ngọc trai hoặc `?camera=1&palette=1&soft=1` để thử dải ánh sáng. Tham số `camera=1` ẩn thanh đầu trang trên điện thoại dọc. Dùng `?mode=photo&palette=1&engine=3&look=V03` để thử vivo ZEISS. Có thể mở riêng `?mode=xpan` hoặc `?mode=gr`. Bấm chụp rồi mở ảnh thu nhỏ để kiểm tra khung và lưu JPEG mô phỏng. Bản dựng nhúng toàn bộ ảnh và font. Có thể phục vụ bằng `python3 -m http.server 3000 --directory dist`. Tùy chọn `--lut` xuất các tệp Adobe Cube 33³ vào `dist/lut`. Dùng với ảnh sRGB đã hoàn tất chuyển đổi màu. Không áp trực tiếp lên RAW, Log hay HDR.
 
 Để chạy kiểm thử giao diện tùy chọn, cài Playwright cho Python cùng Chromium rồi chạy `python3 tests/preview.py` sau bước dựng web. Kiểm thử dùng máy chủ tạm chỉ lắng nghe trên localhost.
 
@@ -115,6 +123,7 @@ Mở `dist/index.html` để thử ảnh mẫu hoặc chọn ảnh cục bộ. M
 | --- | --- |
 | `app/src/main/assets/presets.json` | Danh sách mã, dải màu minh họa và hệ số dùng chung |
 | `CameraUi.java`, `Glyph.java`, `CameraSheets.java` | Bố cục, chạm lại Ảnh, cử chỉ, menu và cài đặt |
+| `ZoomRail.java`, `Motion.java`, `PreviewTiming.java` | Cử chỉ zoom, hiệu ứng giao diện và nhịp cập nhật khung ngắm |
 | `Framing.java`, `FramingOverlay.java`, `FocusPolicy.java` | Phân tích bố cục, hiển thị gợi ý và điều chỉnh điểm đo |
 | `tools/train_veil.py`, `Optics.Veil`, `web/veil.js` | Huấn luyện bằng dữ liệu tổng hợp và ước lượng mức giảm màn trắng |
 | `QuickPalette.java`, `LightTray.java`, `PaletteDialog.java`, `FilmCards.java`, `CardStrip.java`, `ColorPad.java` | Chọn nhanh, chỉnh nâng cao, thu nhỏ ảnh mẫu, vuốt thẻ và lưới chấm |

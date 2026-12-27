@@ -12,7 +12,7 @@ const defaults = () => ({
   wb: false,
   adaptive: false,
   eco: false,
-  hdr: false,
+  protect: false,
 });
 let options9 = defaults();
 function stopSuggestion() {
@@ -23,6 +23,7 @@ function stopSuggestion() {
   show(q(".guides"), grid);
 }
 function suggestAngle() {
+  hideDial();
   if (guideTimer) return stopSuggestion();
   if (!source || busy()) return;
   const layer = $("composition"),
@@ -123,6 +124,8 @@ function sheet(kind, label) {
   return el;
 }
 const glyphs = {
+  light:
+    '<circle cx="12" cy="12" r="5"/><path d="M12 1v3m0 16v3M1 12h3m16 0h3M4 4l2 2m12 12 2 2M4 20l2-2M18 6l2-2"/>',
   ratio: '<rect x="3" y="3" width="18" height="18"/>',
   clock: '<circle cx="12" cy="13" r="8.8"/><path d="M10 1h4M12 13V7m6-2 2-2"/>',
   stamp:
@@ -145,12 +148,7 @@ function shortcutTile(box, id, label, shape, on, run) {
     },
     { "data-control": id },
   );
-  const mark =
-    shape === "hdr"
-      ? "<strong>HDR</strong>"
-      : glyphs[shape]
-        ? '<svg viewBox="0 0 24 24">' + glyphs[shape] + "</svg>"
-        : icon(shape);
+  const mark = glyphs[shape] ? '<svg viewBox="0 0 24 24">' + glyphs[shape] + "</svg>" : icon(shape);
   b.innerHTML = "<i>" + mark + "</i><span>" + label + "</span>";
   active(b, on);
 }
@@ -159,6 +157,7 @@ function cycleTimer() {
   tips(delay ? "Hẹn " + delay + " giây" : "Tắt hẹn giờ");
 }
 function quickMenu() {
+  hideDial();
   const el = sheet("shortcuts", "Tùy chọn nhanh");
   $("screen").classList.add("shortcutOpen");
   const box = document.createElement("div");
@@ -169,10 +168,10 @@ function quickMenu() {
     tips(["Tự động", "4:3", "1:1", "16:9"][ratio]);
   });
   shortcutTile(box, "angle", "Góc chụp", "logo", false, suggestAngle);
-  shortcutTile(box, "hdr", "HDR", "hdr", options9.hdr, () => {
-    options9.hdr = !options9.hdr;
+  shortcutTile(box, "protect", "Giữ sáng", "light", options9.protect, () => {
+    options9.protect = !options9.protect;
     transform();
-    tips(options9.hdr ? "HDR · Mô phỏng" : "Đã tắt HDR");
+    tips(options9.protect ? "Giữ vùng sáng · Mô phỏng giảm EV" : "Đã tắt giữ vùng sáng");
   });
   shortcutTile(box, "timer", delay ? delay + " giây" : "Hẹn giờ", "clock", delay > 0, cycleTimer);
   shortcutTile(box, "detail", "Chi tiết", "stack", options9.texture, () => {
@@ -197,7 +196,6 @@ function more() {
     ["land", "Phong cảnh", "land"],
     ["xpan", "XPan", "xpan"],
     ["video", "Video", "video"],
-    ["high", "Độ phân giải", "grid"],
   ]) {
     shortcutTile(box, id, label, shape, id === mode, () => change(id));
   }
@@ -301,9 +299,10 @@ function preferences(page) {
     });
     item("lens", "Tiêu cự ống kính", "", mode === "gr" ? zoom + " mm" : zoom + "×", () => {
       closeSheet();
-      tips("Chọn tiêu cự ở hàng zoom");
+      showDial(4400);
     });
-    flag("smart", "Chỉnh ảnh tự động", "Ước lượng màn trắng trên ảnh. Xử lý ngay trên thiết bị.");
+    if (options9.clarity)
+      flag("smart", "Ước lượng màn trắng", "Ước lượng màn trắng trên ảnh. Xử lý ngay trên thiết bị.");
     flag("clarity", "Giảm màn trắng", "Bảo vệ vùng sáng và màu da.");
     flag("texture", "Chi tiết phong cảnh", "Giữ kết cấu, hạn chế quầng sáng.");
     flag("night", "Cảnh đêm tự động", "Điều chỉnh khử nhiễu theo ISO và thời gian phơi khi hồ sơ ở Tự động.");

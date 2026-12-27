@@ -198,7 +198,11 @@ final class CameraUi {
     a.message.setPadding(a.dp(17), a.dp(12), a.dp(17), a.dp(12));
     a.message.setOnClickListener(v -> a.retry());
     a.stage.addView(a.message, a.overlay(-2, -2, Gravity.CENTER, 18));
-    a.zoomRow = a.line(false);
+    a.zoomRow = new ZoomRail(a);
+    FrameLayout.LayoutParams dialPos =
+        a.overlay(-1, 118, Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL, 0);
+    dialPos.bottomMargin = a.dp(64);
+    a.stage.addView(a.zoomRow.dial, dialPos);
     a.zoomRow.setBackgroundColor(Color.TRANSPARENT);
     a.zoomRow.setPadding(a.dp(3), a.dp(3), a.dp(3), a.dp(3));
     a.stage.addView(a.zoomRow, a.overlay(-2, 46, Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL, 16));
@@ -300,18 +304,29 @@ final class CameraUi {
           if (e.getActionMasked() == MotionEvent.ACTION_DOWN) {
             press = e.getRawY();
             v.setPressed(true);
+            Motion.press(v, true);
             return true;
           }
           if (e.getActionMasked() == MotionEvent.ACTION_UP) {
             v.setPressed(false);
+            Motion.press(v, false);
             if (e.getRawY() - press > a.dp(24) && !a.blocked())
               a.selectMode(a.mode == GR ? PHOTO : GR);
             else v.performClick();
-          } else if (e.getActionMasked() == MotionEvent.ACTION_CANCEL) v.setPressed(false);
+          } else if (e.getActionMasked() == MotionEvent.ACTION_CANCEL) {
+            v.setPressed(false);
+            Motion.press(v, false);
+          }
           return true;
         });
     a.flip = new Glyph(a, SWITCH, "Đổi camera trước sau");
-    a.flip.setOnClickListener(v -> a.reverse());
+    a.flip.setOnClickListener(
+        v -> {
+          if (a.blocked()) return;
+          if (android.animation.ValueAnimator.areAnimatorsEnabled())
+            v.animate().rotationBy(180).setDuration(240).start();
+          a.reverse();
+        });
     for (View v : new View[] {a.album, a.shutter, a.flip}) dock.addView(v, a.lp(0, 82, 1));
     dock.setPadding(0, a.dp(32), 0, 0);
     root.addView(dock, a.lp(-1, quick.height + 10, 0));
@@ -324,6 +339,10 @@ final class CameraUi {
     a.refresh();
   }
 
+  void modeMotion(int before) {
+    if (strip.isShown()) Motion.enter(strip, (before < a.mode ? 1 : -1) * a.dp(22), 0);
+  }
+
   void center() {
     View tab = a.tabs[a.mode];
     strip.scrollTo(tab.getLeft() + tab.getWidth() / 2 - strip.getWidth() / 2, 0);
@@ -332,6 +351,7 @@ final class CameraUi {
   void sync() {
     boolean pan = a.mode == XPAN;
     if (pan || quick.open || a.blocked() || !a.ready) framing.stop();
+    if (quick.open || a.busy || !a.ready) a.zoomRow.cancel();
     if (quick.open && (!a.canColor() || pan)) {
       quick.close();
       return;
@@ -398,12 +418,22 @@ final class CameraUi {
             a,
             new ScaleGestureDetector.SimpleOnScaleGestureListener() {
               public boolean onScale(ScaleGestureDetector d) {
-                a.setZoom(a.zoom * d.getScaleFactor());
+                a.zoomRow.input(a.zoomRow.target() * d.getScaleFactor());
                 return true;
               }
+
+              @Override
+              public void onScaleEnd(ScaleGestureDetector d) {
+                a.zoomRow.finish();
+              }
             });
+    scale.setQuickScaleEnabled(false);
     a.texture.setOnTouchListener(
         (v, e) -> {
+          if (e.getActionMasked() == MotionEvent.ACTION_CANCEL) {
+            a.zoomRow.cancel();
+            a.focusTap = false;
+          }
           scale.onTouchEvent(e);
           if (e.getActionMasked() == MotionEvent.ACTION_DOWN) {
             a.focusTap = true;

@@ -258,6 +258,16 @@ def check(browser, url):
     cam = open_view(browser, url+"?camera=1",447,968,True,errors)
     view = cam.locator("#view").bounding_box()
     assert abs(view["y"]-211)<2 and view["height"]==447
+    cam.tap('[data-z="0.67"]')
+    assert cam.evaluate("zoom===0.67 && !$('zoomDial').hidden")
+    cam.tap('[data-z="3"]')
+    swipe_left(cam,"#zoom",94)
+    assert 1.3<=cam.evaluate("zoom")<=1.7
+    assert cam.evaluate("mode==='photo'")
+    swipe_left(cam,"#zoomDial",70)
+    assert .67<=cam.evaluate("zoom")<1.3
+    cam.tap('[data-z="1"]')
+    assert cam.evaluate("zoom===1")
     cam.tap("#compose")
     assert cam.evaluate("grid && guideTimer && !$('composition').hidden && $('scanText').textContent.includes('%')")
     cam.locator("#composition.result").wait_for(state="visible", timeout=4000)
@@ -266,6 +276,7 @@ def check(browser, url):
     assert cam.evaluate("grid && $('composition').hidden && !document.querySelector('.guides').hidden")
     cam.tap("#menu")
     assert cam.locator("#cameraSheet [data-control]").count()==7
+    assert cam.locator('[data-control="protect"]').is_visible()
     cam.tap('[data-control="prefs"]')
     cam.tap('[data-option="guides"]')
     cam.tap('[data-option="grid"]')

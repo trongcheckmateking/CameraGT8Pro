@@ -304,7 +304,7 @@ public class CameraTest {
     assertTrue(
         new android.media.ExifInterface(new ByteArrayInputStream(engineBytes))
             .getAttribute("Software")
-            .contains("0.9.0 H"));
+            .contains("0.10.0 H"));
     MediaFiles report = MediaFiles.save(a, "json", out -> out.write("{}".getBytes()));
     assertEquals("{}", results.get(report.uri).toString());
     int n = results.size();
@@ -1367,5 +1367,202 @@ public class CameraTest {
     assertFalse(a.allowFocusRegion);
     assertEquals(0, a.focusDeadline);
     a.closeDevice();
+  }
+
+  void touch(View v, int action, float x, float y) {
+    long stamp = SystemClock.uptimeMillis();
+    MotionEvent e = MotionEvent.obtain(stamp, stamp, action, x, y, 0);
+    try {
+      assertTrue(v.dispatchTouchEvent(e));
+    } finally {
+      e.recycle();
+    }
+  }
+
+  @Test
+  public void realmeRailAndDial() throws Exception {
+    profile();
+    a.zoomRange = new Range<>(.67f, 20f);
+    a.zoomButtons();
+    render("photo10");
+    ZoomRail row = a.zoomRow;
+    View first = row.getChildAt(0);
+    assertEquals("0.67", ((TextView) first).getText().toString());
+    first.performClick();
+    assertEquals(.67f, a.zoom, .0001f);
+    float x = row.getWidth() / 2f, y = row.getHeight() / 2f;
+    touch(row, MotionEvent.ACTION_DOWN, x, y);
+    touch(row, MotionEvent.ACTION_MOVE, x + a.dp(94), y);
+    touch(row, MotionEvent.ACTION_UP, x + a.dp(94), y);
+    assertEquals(1.34f, a.zoom, .002f);
+    assertSame(first, row.getChildAt(0));
+    assertEquals(View.VISIBLE, row.dial.getVisibility());
+    ShadowLooper.idleMainLooper(220, java.util.concurrent.TimeUnit.MILLISECONDS);
+    render("dial10");
+    float mid = row.dial.getWidth() / 2f;
+    touch(row.dial, 0, mid, a.dp(61));
+    touch(row.dial, 2, mid + a.dp(72), a.dp(69));
+    touch(row.dial, 1, mid + a.dp(72), a.dp(69));
+    assertTrue(a.zoom > 1.9f);
+    touch(row, 0, x, y);
+    touch(row, 2, x, y + a.dp(300));
+    touch(row, 1, x, y + a.dp(300));
+    assertEquals(.67f, a.zoom, .0001f);
+    touch(row, 0, x, y);
+    touch(row, 2, x, y - a.dp(600));
+    touch(row, 1, x, y - a.dp(600));
+    assertEquals(20f, a.zoom, .0001f);
+    assertSame(first, row.getChildAt(0));
+  }
+
+  @Test
+  public void mergeZoomEventsAndCancel() throws Exception {
+    profile();
+    for (int i = 0; i < 200; i++) a.zoomRow.input(.67f + i * .03f);
+    assertEquals(1f, a.zoom, .0001f);
+    assertEquals(6.64f, a.zoomRow.target(), .0001f);
+    a.zoomRow.finish();
+    assertEquals(6.64f, a.zoom, .0001f);
+    a.zoomRow.input(20);
+    a.zoomRow.cancel();
+    ShadowLooper.idleMainLooper();
+    assertEquals(6.64f, a.zoom, .0001f);
+    a.lockZoom = true;
+    a.recording = true;
+    a.zoomRow.input(7);
+    a.zoomRow.finish();
+    assertEquals(6.64f, a.zoom, .0001f);
+    a.recording = false;
+    a.zoomRow.input(10);
+    a.selectMode(MainActivity.PEOPLE);
+    a.zoomRow.finish();
+    assertEquals(2, a.zoom, .0001f);
+  }
+
+  @Test
+  public void jpegModeSwitchKeepsSession() throws Exception {
+    setupCamera();
+    CameraCaptureSession original = a.session;
+    android.media.ImageReader stills = a.reader;
+    int token = a.sequence;
+    for (int k :
+        new int[] {
+          MainActivity.GR,
+          MainActivity.PHOTO,
+          MainActivity.PEOPLE,
+          MainActivity.NIGHT,
+          MainActivity.PHOTO
+        }) {
+      a.selectMode(k);
+      assertSame(original, a.session);
+      assertSame(stills, a.reader);
+      assertEquals(token, a.sequence);
+      assertTrue(a.ready);
+    }
+    a.zoomRow.input(3.4f);
+    a.shoot();
+    assertNotNull(a.request);
+    assertEquals(3.4f, a.request.zoom, .002f);
+    a.closeDevice();
+    assertNull(a.reader);
+  }
+
+  @Test
+  public void realmeCapabilitiesAndTiming() throws Exception {
+    profile();
+    a.streams =
+        StreamConfigurationMapBuilder.newBuilder()
+            .addOutputSize(new Size(1280, 960))
+            .addOutputSize(0x21, new Size(4096, 3072))
+            .addOutputSize(0x21, new Size(3840, 2160))
+            .build();
+    assertFalse(a.largerJpeg());
+    assertTrue(a.canProtect());
+    a.extensions.add(MainActivity.NIGHT);
+    a.extensions.add(MainActivity.PEOPLE);
+    assertFalse(a.hasExtension(MainActivity.PHOTO));
+    assertTrue(a.hasExtension(MainActivity.PEOPLE));
+    CameraSheets sheets = a.layout.sheets;
+    sheets.quick();
+    ViewGroup ui = (ViewGroup) sheets.sheet.getWindow().getDecorView();
+    assertFalse(hasLabel(ui, "HDR"));
+    assertTrue(hasLabel(ui, "Giữ sáng"));
+    ShadowLooper.idleMainLooper(220, java.util.concurrent.TimeUnit.MILLISECONDS);
+    snapshot(ui, "quick10");
+    sheets.close();
+    sheets.more();
+    assertFalse(hasLabel(sheets.sheet.getWindow().getDecorView(), "Độ phân giải"));
+    sheets.close();
+    sheets.settings(1);
+    LinearLayout settings = (LinearLayout) sheets.list.getChildAt(0);
+    settings.getChildAt(2).performClick();
+    assertFalse(sheets.sheet.isShowing());
+    assertEquals(View.VISIBLE, a.zoomRow.dial.getVisibility());
+    a.timing.frame(12);
+    a.timing.frame(45);
+    a.timing.frame(159);
+    a.timing.breakStream();
+    a.timing.frame(1000);
+    assertTrue(a.timing.summary().contains("maxMs=114"));
+    assertTrue(a.timing.summary().contains("gapsAtLeast100ms=1"));
+  }
+
+  boolean hasLabel(View v, String str) {
+    if (str.contentEquals(String.valueOf(v.getContentDescription()))) return true;
+    if (v instanceof TextView && str.contentEquals(((TextView) v).getText())) return true;
+    if (v instanceof ViewGroup) {
+      ViewGroup g = (ViewGroup) v;
+      for (int i = 0; i < g.getChildCount(); i++) if (hasLabel(g.getChildAt(i), str)) return true;
+    }
+    return false;
+  }
+
+  @Test
+  public void backgroundJpegsAreBoundedAndIndependent() throws Exception {
+    setupCamera();
+    a.busy = true;
+    a.queuedJpeg();
+    assertFalse(a.busy);
+    assertTrue(a.album.saving);
+    a.setZoom(2.5f);
+    assertEquals(2.5f, a.zoom, .001);
+    a.queuedJpeg();
+    assertEquals(2, a.pendingJpegs);
+    int index = a.captureIndex;
+    a.shoot();
+    assertEquals(index, a.captureIndex);
+    assertFalse(a.busy);
+    a.finishJpeg();
+    a.shoot();
+    assertTrue(a.busy);
+    assertTrue(a.waiting);
+    a.finishJpeg();
+    assertFalse(a.album.saving);
+    assertTrue(a.busy);
+    assertTrue(a.waiting);
+    a.closeDevice();
+  }
+
+  @Test
+  public void liveModuleLabelUsesPhysicalMetadata() {
+    profile();
+    assertNull(a.moduleLabel(null));
+    assertNull(a.moduleLabel("3"));
+    CameraCharacteristics ultra = ShadowCameraCharacteristics.newCameraCharacteristics();
+    ShadowCameraCharacteristics u = org.robolectric.shadow.api.Shadow.extract(ultra);
+    u.set(LENS_FACING, LENS_FACING_BACK);
+    u.set(SENSOR_INFO_PHYSICAL_SIZE, new SizeF(5.013504f, 3.760128f));
+    u.set(LENS_INFO_AVAILABLE_FOCAL_LENGTHS, new float[] {2.31f});
+    u.set(LENS_INFO_MINIMUM_FOCUS_DISTANCE, 0f);
+    a.modules.put("3", ultra);
+    assertEquals("Siêu rộng · nét cố định", a.moduleLabel("3"));
+    CameraCharacteristics tele = ShadowCameraCharacteristics.newCameraCharacteristics();
+    ShadowCameraCharacteristics t = org.robolectric.shadow.api.Shadow.extract(tele);
+    t.set(LENS_FACING, LENS_FACING_BACK);
+    t.set(SENSOR_INFO_PHYSICAL_SIZE, new SizeF(8.192f, 6.144f));
+    t.set(LENS_INFO_AVAILABLE_FOCAL_LENGTHS, new float[] {15.38f});
+    t.set(LENS_INFO_MINIMUM_FOCUS_DISTANCE, 4f);
+    a.modules.put("4", tele);
+    assertEquals("Tele", a.moduleLabel("4"));
   }
 }
