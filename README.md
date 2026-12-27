@@ -1,8 +1,15 @@
 # CameraGT8Pro
 
-**Nét GT Lab 0.11.0** là ứng dụng Camera2 thử nghiệm cho realme GT 8 Pro nội địa (RMX5200). Bản Android và bản mô phỏng web dùng chung 25 công thức màu sRGB. Mọi xử lý ảnh diễn ra trên thiết bị. Không cần root hay thay ROM.
+**Nét GT Lab 0.12.0** là ứng dụng Camera2 thử nghiệm cho realme GT 8 Pro nội địa (RMX5200). Bản Android và bản mô phỏng web dùng chung 25 công thức màu sRGB. Mọi xử lý ảnh diễn ra trên thiết bị. Không cần root hay thay ROM.
 
 [Rà soát chức năng APK 0.11.0](docs/audit-0.11.md) · [Cách đo chuyển ống kính trên máy](docs/zoom.md)
+
+## Chụp và xem ảnh trên Android
+
+- Chạm ô thu nhỏ ngay khi vừa bấm chụp. Trình xem theo đúng lần bấm đó. Khi đang chờ camera, app hiện trạng thái chụp. Khi có JPEG phù hợp, app hiển thị nhanh từ dữ liệu ảnh và tự thay bằng kết quả đã chỉnh khi lưu xong.
+- Vuốt phải để xem ảnh cũ, vuốt trái để xem ảnh mới hơn. Chạm một ảnh trong dải dưới để chọn. Chạm một lần để ẩn hoặc hiện các nút. Chạm đúp hoặc dùng hai ngón để phóng to, kéo để xem chi tiết.
+- Khi ảnh đang ở kích thước vừa màn hình, vuốt xuống để quay lại máy ảnh. Nút mũi tên luôn đóng trình xem. Chạm **Chia sẻ** để gửi tệp đã lưu hoặc **Mở bằng** để chọn ứng dụng khác.
+- [Chi tiết bản 0.12.0 và cách thử chụp liên tiếp](docs/gallery.md). Bản mô phỏng web dùng trình xem riêng.
 
 ## Vòng zoom và chuyển chế độ
 
@@ -125,7 +132,8 @@ Mở `dist/index.html` để thử ảnh mẫu hoặc chọn ảnh cục bộ. M
 | --- | --- |
 | `app/src/main/assets/presets.json` | Danh sách mã, dải màu minh họa và hệ số dùng chung |
 | `CameraUi.java`, `Glyph.java`, `CameraSheets.java` | Bố cục, chạm lại Ảnh, cử chỉ, menu và cài đặt |
-| `ZoomRail.java`, `Motion.java`, `PreviewTiming.java` | Cử chỉ zoom, hiệu ứng giao diện và nhịp cập nhật khung ngắm |
+| `CameraRoll.java`, `PhotoViewer.java`, `PhotoPager.java` | Theo dõi từng lần chụp, giải mã ảnh, quản lý dải ảnh và cử chỉ xem |
+| `ZoomRail.java`, `ZoomFlow.java`, `Motion.java`, `PreviewTiming.java` | Cử chỉ zoom, hiệu ứng giao diện và nhịp cập nhật khung ngắm |
 | `Framing.java`, `FramingOverlay.java`, `FocusPolicy.java` | Phân tích bố cục, hiển thị gợi ý và điều chỉnh điểm đo |
 | `tools/train_veil.py`, `Optics.Veil`, `web/veil.js` | Huấn luyện bằng dữ liệu tổng hợp và ước lượng mức giảm màn trắng |
 | `QuickPalette.java`, `LightTray.java`, `PaletteDialog.java`, `FilmCards.java`, `CardStrip.java`, `ColorPad.java` | Chọn nhanh, chỉnh nâng cao, thu nhỏ ảnh mẫu, vuốt thẻ và lưới chấm |

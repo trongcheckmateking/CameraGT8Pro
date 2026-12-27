@@ -13,6 +13,18 @@ final class CameraUi {
   final int[] order = {NIGHT, VIDEO, PHOTO, GR, PEOPLE, XPAN, PRO};
   LinearLayout controls, bar, dock, rail;
   TextView fire, paper;
+  Glyph panAlbum;
+  private View curtain;
+
+  void exposureStarted(int ticket) {
+    if (ticket != a.captureIndex
+        || !a.waiting
+        || a.roll.viewer.shown()
+        || !android.animation.ValueAnimator.areAnimatorsEnabled()) return;
+    curtain.animate().cancel();
+    curtain.setAlpha(.32f);
+    curtain.animate().alpha(0f).setDuration(118).start();
+  }
 
   void orientation(boolean pan) {
     a.setRequestedOrientation(
@@ -144,6 +156,7 @@ final class CameraUi {
     fire.setContentDescription("Chụp XPan");
     fire.setOnClickListener(v -> a.shoot());
     Glyph last = new Glyph(a, OPEN, "Mở ảnh vừa chụp"), settings = new Glyph(a, MENU, "Tùy chỉnh");
+    panAlbum = last;
     last.setOnClickListener(v -> a.openLast());
     settings.setOnClickListener(v -> a.options());
     for (View item : new View[] {close, settings, fire, paper, last})
@@ -174,6 +187,11 @@ final class CameraUi {
     a.texture = new TextureView(a);
     a.texture.setSurfaceTextureListener(a);
     a.frame.addView(a.texture, a.overlay(-1, -1, Gravity.CENTER, 0));
+    curtain = new View(a);
+    curtain.setBackgroundColor(Color.BLACK);
+    curtain.setAlpha(0);
+    curtain.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+    a.frame.addView(curtain, a.overlay(-1, -1, Gravity.CENTER, 0));
     a.guide = new Glyph(a, GUIDES, "Khung hình");
     a.guide.setSelected(a.prefs.getBoolean("grid", true));
     a.frame.addView(a.guide, a.overlay(-1, -1, Gravity.CENTER, 0));
@@ -327,7 +345,12 @@ final class CameraUi {
     root.addView(strip, a.lp(-1, 72, 0));
     strip.setPadding(0, 0, 0, a.dp(16));
     root.addView(quick.tray, a.lp(-1, quick.height, 0));
-    a.setContentView(root);
+    FrameLayout host = new FrameLayout(a);
+    host.addView(root, new FrameLayout.LayoutParams(-1, -1));
+    a.roll = new CameraRoll(a);
+    host.addView(a.roll.viewer, new FrameLayout.LayoutParams(-1, -1));
+    a.setContentView(host);
+    a.roll.restore();
     WindowInsetsController wc = w.getInsetsController();
     if (wc != null) wc.hide(WindowInsets.Type.statusBars());
     a.refresh();
@@ -359,7 +382,7 @@ final class CameraUi {
       dock.setPadding(0, quick.open ? 0 : a.dp(32), 0, 0);
       dock.requestLayout();
     }
-    a.album.setVisibility(quick.open ? View.INVISIBLE : View.VISIBLE);
+    a.album.setVisibility(View.VISIBLE);
     a.flip.setVisibility(quick.open ? View.INVISIBLE : View.VISIBLE);
     a.frame.invalidate();
     if (a.zoomRow.getVisibility() != View.GONE)

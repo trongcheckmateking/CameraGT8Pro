@@ -6,12 +6,16 @@ android {
         applicationId 'vn.netgt.lab'
         minSdk 31
         targetSdk 35
-        versionCode 11
-        versionName '0.11.0'
+        versionCode 12
+        versionName '0.12.0'
     }
     testOptions {
         unitTests.includeAndroidResources = true
-        unitTests.all { maxHeapSize = '4g' }
+        unitTests.all {
+            maxHeapSize = '4g'
+            // Robolectric emulates ParcelFileDescriptor for saved JPEGs on the host JVM.
+            jvmArgs '--add-opens=java.base/java.io=ALL-UNNAMED'
+        }
     }
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_1_8

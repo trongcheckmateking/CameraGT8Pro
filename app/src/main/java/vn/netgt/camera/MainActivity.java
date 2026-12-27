@@ -74,7 +74,7 @@ import java.util.concurrent.*;
 
 @SuppressWarnings("deprecation")
 public final class MainActivity extends Activity implements TextureView.SurfaceTextureListener {
-  static final String VERSION = "0.11.0";
+  static final String VERSION = "0.12.0";
   static final int NIGHT = 0, PHOTO = 1, PEOPLE = 2, PRO = 3, VIDEO = 4, GR = 5, XPAN = 6;
   static final int BG = 0xff000000, GRAY = 0xffacb3b8, PANEL = 0xff22262a;
   static final String[] MODES = {"Đêm", "Ảnh", "Chân dung", "Pro", "Video", "RICOH GR", "XPan"};
@@ -232,6 +232,7 @@ public final class MainActivity extends Activity implements TextureView.SurfaceT
   SeekBar exposure;
   Glyph shutter, guide, grid, tune, flip, album;
   MediaFiles last;
+  CameraRoll roll;
   MediaRecorder recorder;
   MediaFiles clip;
   ParcelFileDescriptor fd;
@@ -608,6 +609,10 @@ public final class MainActivity extends Activity implements TextureView.SurfaceT
 
   @Override
   public void onBackPressed() {
+    if (roll.viewer.shown()) {
+      roll.viewer.back();
+      return;
+    }
     if (layout.quick.open) {
       layout.quick.back();
       return;
@@ -642,6 +647,7 @@ public final class MainActivity extends Activity implements TextureView.SurfaceT
 
   @Override
   protected void onDestroy() {
+    roll.destroy();
     previewEffect.close();
     io.shutdown();
     diagnostics.shutdownNow();
@@ -677,6 +683,10 @@ public final class MainActivity extends Activity implements TextureView.SurfaceT
 
   @Override
   public void onSurfaceTextureUpdated(SurfaceTexture t) {
+    if (roll.viewer.shown()) {
+      timing.breakStream();
+      return;
+    }
     long stamp = SystemClock.elapsedRealtime();
     if (resumed && ready && !busy) timing.frame(stamp);
     else timing.breakStream();
@@ -764,7 +774,7 @@ public final class MainActivity extends Activity implements TextureView.SurfaceT
   }
 
   void open() {
-    if (!resumed || device != null || opening) return;
+    if (!resumed || device != null || opening || roll.viewer.shown()) return;
     if (!hasPermission(Manifest.permission.CAMERA)) {
       banner("Chạm để cấp quyền Camera");
       return;
@@ -893,6 +903,7 @@ public final class MainActivity extends Activity implements TextureView.SurfaceT
     layout.framing.stop();
     releaseGuard();
     ++sequence;
+    roll.interrupted(captureIndex);
     captureIndex++;
     waiting = false;
     request = null;
@@ -1122,8 +1133,8 @@ public final class MainActivity extends Activity implements TextureView.SurfaceT
         recording ? "Dừng quay" : mode == VIDEO ? "Quay video" : "Chụp ảnh");
     shutter.invalidate();
     shutter.setAlpha(ready && !busy ? 1 : .48f);
-    for (View v : new View[] {flip, album, tune, camName, reportButton})
-      v.setAlpha(blocked() ? .4f : 1);
+    album.setAlpha(recording ? .4f : 1f);
+    for (View v : new View[] {flip, tune, camName, reportButton}) v.setAlpha(blocked() ? .4f : 1);
     zoomButtons();
   }
 
@@ -1200,19 +1211,7 @@ public final class MainActivity extends Activity implements TextureView.SurfaceT
   }
 
   void openLast() {
-    if (blocked()) return;
-    if (last == null) {
-      say("Ảnh và video sẽ lưu ở DCIM/NetGT");
-      return;
-    }
-    try {
-      startActivity(
-          new Intent(Intent.ACTION_VIEW)
-              .setDataAndType(last.uri, last.filename.endsWith(".mp4") ? "video/mp4" : "image/*")
-              .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION));
-    } catch (Exception e) {
-      say("Mở DCIM/NetGT trong ứng dụng Tệp");
-    }
+    roll.open();
   }
 
   final ArrayList<String> items = new ArrayList<>();
@@ -2403,6 +2402,7 @@ public final class MainActivity extends Activity implements TextureView.SurfaceT
 
   @Override
   public boolean onKeyDown(int key, KeyEvent e) {
+    if (roll.viewer.shown()) return super.onKeyDown(key, e);
     if (key == KeyEvent.KEYCODE_VOLUME_UP || key == KeyEvent.KEYCODE_VOLUME_DOWN) {
       int action = prefs.getInt("volume", 0);
       if (action == 2) return super.onKeyDown(key, e);
@@ -2416,7 +2416,7 @@ public final class MainActivity extends Activity implements TextureView.SurfaceT
   }
 
   void shoot() {
-    if (!ready || busy) return;
+    if (!ready || busy || roll.viewer.shown()) return;
     zoomRow.flush();
     zoomRow.cancel();
     if (!ready || busy) return;
@@ -2435,6 +2435,7 @@ public final class MainActivity extends Activity implements TextureView.SurfaceT
     busy = true;
     refresh();
     int ticket = ++captureIndex;
+    roll.begin(ticket);
     countdown(ticket, delaySeconds());
   }
 
@@ -2476,6 +2477,12 @@ public final class MainActivity extends Activity implements TextureView.SurfaceT
             getMainExecutor(),
             new CameraExtensionSession.ExtensionCaptureCallback() {
               @Override
+              public void onCaptureStarted(
+                  CameraExtensionSession s, CaptureRequest r, long timestamp) {
+                layout.exposureStarted(ticket);
+              }
+
+              @Override
               public void onCaptureFailed(CameraExtensionSession s, CaptureRequest req) {
                 if (captureIndex == ticket && waiting)
                   photoError("Tiện ích không chụp được", new IOException("extension"));
@@ -2502,6 +2509,12 @@ public final class MainActivity extends Activity implements TextureView.SurfaceT
       session.capture(
           b.build(),
           new CameraCaptureSession.CaptureCallback() {
+            @Override
+            public void onCaptureStarted(
+                CameraCaptureSession s, CaptureRequest r, long timestamp, long number) {
+              layout.exposureStarted(ticket);
+            }
+
             @Override
             public void onCaptureCompleted(
                 CameraCaptureSession s, CaptureRequest req, TotalCaptureResult r) {
@@ -2542,47 +2555,26 @@ public final class MainActivity extends Activity implements TextureView.SurfaceT
   void queuedJpeg() {
     pendingJpegs++;
     busy = false;
-    album.saving = true;
-    album.setContentDescription("Đang lưu " + pendingJpegs + " ảnh");
-    album.invalidate();
+    roll.syncButton();
     banner("");
     refresh();
   }
 
   void finishJpeg() {
     pendingJpegs--;
-    album.saving = pendingJpegs > 0;
-    album.setContentDescription(album.saving ? "Đang lưu ảnh" : "Mở ảnh hoặc video vừa lưu");
-    album.invalidate();
+    roll.syncButton();
   }
 
   void remember(int ticket, MediaFiles f) {
-    if (ticket < latestMediaTicket) return;
-    latestMediaTicket = ticket;
-    last = f;
-    album.thumb = null;
-    album.invalidate();
-    if (io.isShutdown() || f.filename.endsWith(".dng")) return;
-    io.execute(
-        () -> {
-          try {
-            Bitmap thumb = getContentResolver().loadThumbnail(f.uri, new Size(160, 160), null);
-            if (thumb == null) return;
-            ui.post(
-                () -> {
-                  if (!isDestroyed() && last == f) {
-                    album.thumb = thumb;
-                    album.invalidate();
-                    Motion.enter(album, 0, dp(6));
-                  }
-                });
-          } catch (Exception | OutOfMemoryError unavailable) {
-            /* Keep the gallery icon. */
-          }
-        });
+    if (ticket >= latestMediaTicket) {
+      latestMediaTicket = ticket;
+      last = f;
+    }
+    roll.committed(ticket, f);
   }
 
   void photoError(String msg, Exception e) {
+    roll.fail(captureIndex, msg);
     waiting = false;
     stopVendor();
     failure(msg, e);
@@ -2627,6 +2619,7 @@ public final class MainActivity extends Activity implements TextureView.SurfaceT
       int ticket = captureIndex;
       banner("Đang lưu…");
       final Shot.Request shot = request;
+      roll.processing(ticket, bytes, shot);
       final Look look = shot == null ? null : shot.look;
       request = null;
       boolean edit = process(), portrait = mode == PEOPLE, both = keepBoth;
@@ -2661,6 +2654,7 @@ public final class MainActivity extends Activity implements TextureView.SurfaceT
             } catch (Exception e) {
               ui.post(
                   () -> {
+                    roll.fail(ticket, "Không lưu được ảnh");
                     if (background) {
                       finishJpeg();
                       failure("Không lưu được ảnh", e);
@@ -2689,6 +2683,7 @@ public final class MainActivity extends Activity implements TextureView.SurfaceT
     int ticket = captureIndex;
     waiting = false;
     request = null;
+    roll.processing(ticket, null, null);
     banner("Đang lưu JPEG gốc…");
     io.execute(
         () -> {
@@ -2704,6 +2699,7 @@ public final class MainActivity extends Activity implements TextureView.SurfaceT
           } catch (Exception error) {
             ui.post(
                 () -> {
+                  roll.fail(ticket, "Không lưu được JPEG");
                   if (ticket == captureIndex) photoError("Không lưu được JPEG", error);
                 });
           } finally {
@@ -2731,6 +2727,7 @@ public final class MainActivity extends Activity implements TextureView.SurfaceT
     reader = null;
     CameraCharacteristics c = cc;
     waiting = false;
+    roll.processing(ticket, null, null);
     banner("Đang lưu DNG…");
     io.execute(
         () -> {
@@ -2753,6 +2750,7 @@ public final class MainActivity extends Activity implements TextureView.SurfaceT
           } catch (Exception e) {
             ui.post(
                 () -> {
+                  roll.fail(ticket, "Không lưu được RAW");
                   if (ticket == captureIndex) photoError("Không lưu được RAW", e);
                 });
           } finally {

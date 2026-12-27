@@ -304,7 +304,7 @@ public class CameraTest {
     assertTrue(
         new android.media.ExifInterface(new ByteArrayInputStream(engineBytes))
             .getAttribute("Software")
-            .contains("0.11.0 H"));
+            .contains("0.12.0 H"));
     MediaFiles report = MediaFiles.save(a, "json", out -> out.write("{}".getBytes()));
     assertEquals("{}", results.get(report.uri).toString());
     int n = results.size();
@@ -1731,5 +1731,295 @@ public class CameraTest {
     a.options();
     assertFalse(a.items.toString().contains("Phong cảnh"));
     ShadowAlertDialog.getLatestAlertDialog().dismiss();
+  }
+
+  byte[] galleryJpeg(int color) throws Exception {
+    Bitmap b = Bitmap.createBitmap(640, 900, Bitmap.Config.ARGB_8888);
+    b.eraseColor(color);
+    ByteArrayOutputStream out = new ByteArrayOutputStream();
+    assertTrue(b.compress(Bitmap.CompressFormat.JPEG, 95, out));
+    b.recycle();
+    return out.toByteArray();
+  }
+
+  void galleryStorage() {
+    setupProvider(
+        new ContentProvider() {
+          int n;
+
+          public boolean onCreate() {
+            return true;
+          }
+
+          public String getType(android.net.Uri u) {
+            return "image/jpeg";
+          }
+
+          public android.database.Cursor query(
+              android.net.Uri u, String[] cols, String where, String[] params, String order) {
+            return null;
+          }
+
+          public int delete(android.net.Uri u, String where, String[] params) {
+            return 1;
+          }
+
+          public int update(android.net.Uri u, ContentValues v, String where, String[] params) {
+            return 1;
+          }
+
+          public android.net.Uri insert(android.net.Uri u, ContentValues v) {
+            assertEquals("DCIM/NetGT", v.getAsString("relative_path"));
+            return ContentUris.withAppendedId(u, ++n);
+          }
+
+          public ParcelFileDescriptor openFile(android.net.Uri uri, String mode)
+              throws FileNotFoundException {
+            File target = new File(a.getCacheDir(), "gallery-" + uri.getLastPathSegment() + ".jpg");
+            return ParcelFileDescriptor.open(
+                target,
+                mode.contains("w")
+                    ? ParcelFileDescriptor.MODE_CREATE
+                        | ParcelFileDescriptor.MODE_READ_WRITE
+                        | ParcelFileDescriptor.MODE_TRUNCATE
+                    : ParcelFileDescriptor.MODE_READ_ONLY);
+          }
+        });
+  }
+
+  void galleryWait(java.util.function.BooleanSupplier condition) throws Exception {
+    long until = System.nanoTime() + 5_000_000_000L;
+    while (!condition.getAsBoolean() && System.nanoTime() < until) {
+      Thread.sleep(15);
+      ShadowLooper.idleMainLooper();
+    }
+    assertTrue("viewer callback missing", condition.getAsBoolean());
+  }
+
+  void galleryIdle() {
+    ShadowLooper.idleMainLooper(410, java.util.concurrent.TimeUnit.MILLISECONDS);
+  }
+
+  @Test
+  public void galleryImmediateDuringCapture() throws Exception {
+    setupCamera();
+    CameraCaptureSession original = a.session;
+    a.shoot();
+    CameraRoll.Item item = a.roll.latest();
+    assertTrue(a.busy && item.pending());
+    assertEquals(a.captureIndex, item.ticket);
+    a.album.performClick();
+    PhotoViewer viewer = a.roll.viewer;
+    assertTrue(viewer.shown());
+    assertSame(item, viewer.current);
+    assertNull(item.image());
+    assertFalse(viewer.share.isEnabled());
+    int ticket = a.captureIndex;
+    a.shoot();
+    assertEquals(ticket, a.captureIndex);
+    a.onBackPressed();
+    galleryIdle();
+    assertFalse(viewer.shown());
+    assertSame(original, a.session);
+    a.closeDevice();
+    assertFalse(item.pending());
+    assertNotNull(item.error);
+  }
+
+  @Test
+  public void galleryPreviewAndCommitStayOnSameShot() throws Exception {
+    profile();
+    galleryStorage();
+    byte[] red = galleryJpeg(Color.RED), blue = galleryJpeg(Color.BLUE);
+    CameraRoll roll = a.roll;
+    PhotoViewer v = roll.viewer;
+    roll.begin(11);
+    roll.processing(11, null, null);
+    CameraRoll.Item older = roll.latest();
+    roll.begin(12);
+    CameraRoll.Item recent = roll.latest();
+    a.album.performClick();
+    assertSame(recent, v.current);
+    assertNull(v.current.image());
+    roll.processing(12, blue, null);
+    CameraRoll.Item target = roll.latest();
+    galleryWait(() -> target.preview != null);
+    assertTrue(Color.blue(target.preview.getPixel(10, 10)) > 240);
+    assertSame(recent.thumb, a.layout.panAlbum.thumb);
+    assertSame(recent.thumb, a.album.thumb);
+    MediaFiles first = MediaFiles.save(a, "jpg", out -> out.write(red));
+    a.remember(11, first);
+    assertSame(recent, v.current);
+    assertTrue(recent.pending());
+    assertFalse(v.share.isEnabled());
+    MediaFiles second = MediaFiles.save(a, "jpg", out -> out.write(blue));
+    a.remember(12, second);
+    assertSame(recent, v.current);
+    assertEquals(second.uri, v.current.uri);
+    assertTrue(v.share.isEnabled());
+    galleryWait(() -> recent.loaded > 0 && older.loaded > 0);
+    assertTrue(Color.blue(recent.preview.getPixel(10, 10)) > 240);
+    assertTrue(Color.red(older.preview.getPixel(10, 10)) > 240);
+    roll.acceptDraft(recent, older.preview, older.thumb);
+    assertTrue(Color.blue(recent.preview.getPixel(10, 10)) > 240);
+    assertSame(second, a.last);
+    v.share.performClick();
+    ShadowActivity screen = org.robolectric.shadow.api.Shadow.extract(a);
+    Intent chooser = screen.getNextStartedActivity();
+    Intent send = chooser.getParcelableExtra(Intent.EXTRA_INTENT);
+    assertEquals(second.uri, send.getParcelableExtra(Intent.EXTRA_STREAM));
+    assertTrue((send.getFlags() & Intent.FLAG_GRANT_READ_URI_PERMISSION) != 0);
+    v.dismiss();
+    galleryIdle();
+    assertFalse(v.shown());
+    assertNull(recent.preview);
+    assertNotNull(recent.thumb);
+  }
+
+  @Test
+  public void gallerySwipeZoomDismissAndOutOfOrder() throws Exception {
+    profile();
+    galleryStorage();
+    CameraRoll roll = a.roll;
+    PhotoViewer v = roll.viewer;
+    byte[] data = galleryJpeg(Color.GREEN);
+    for (int k = 1; k <= 3; k++) {
+      roll.begin(k);
+      roll.processing(k, null, null);
+      Bitmap b = Bitmap.createBitmap(400, 600, Bitmap.Config.ARGB_8888);
+      b.eraseColor(k == 1 ? Color.RED : k == 2 ? Color.BLUE : Color.GREEN);
+      roll.acceptDraft(roll.latest(), b, CameraRoll.small(b));
+    }
+    a.album.performClick();
+    galleryIdle();
+    render("viewerPending12");
+    PhotoPager page = v.pager;
+    float w = page.getWidth(), h = page.getHeight();
+    assertTrue(w > 0 && h > 0);
+    touch(page, 0, .28f * w, .48f * h);
+    touch(page, 2, .83f * w, .48f * h);
+    touch(page, 1, .83f * w, .48f * h);
+    galleryIdle();
+    assertEquals(2, v.current.ticket);
+    MediaFiles newest = MediaFiles.save(a, "jpg", out -> out.write(data));
+    a.remember(3, newest);
+    assertEquals(2, v.current.ticket);
+    a.remember(1, MediaFiles.save(a, "jpg", out -> out.write(data)));
+    assertSame(newest, a.last);
+    assertEquals(2, v.current.ticket);
+    page.zoomAt(2.5f, w * .5f, h * .5f);
+    galleryIdle();
+    assertEquals(2.5f, page.zoom, .01);
+    touch(page, 0, .65f * w, .45f * h);
+    touch(page, 2, .15f * w, .45f * h);
+    touch(page, 1, .15f * w, .45f * h);
+    galleryIdle();
+    assertEquals(2, v.current.ticket);
+    a.onBackPressed();
+    galleryIdle();
+    assertEquals(1f, page.zoom, .01);
+    touch(page, 0, .76f * w, .49f * h);
+    touch(page, 2, .18f * w, .49f * h);
+    touch(page, 1, .18f * w, .49f * h);
+    galleryIdle();
+    assertEquals(3, v.current.ticket);
+    v.tiles[0].performClick();
+    assertEquals(1, v.current.ticket);
+    touch(page, 0, .5f * w, .38f * h);
+    touch(page, 2, .5f * w, .7f * h);
+    touch(page, 1, .5f * w, .7f * h);
+    galleryIdle();
+    assertFalse(v.shown());
+  }
+
+  @Test
+  public void galleryCropsAndFailure() throws Exception {
+    profile();
+    byte[] image = galleryJpeg(Color.CYAN);
+    Bitmap square = CameraRoll.decodeDraft(image, true, false);
+    Bitmap xpan = CameraRoll.decodeDraft(image, false, true);
+    assertEquals(square.getHeight(), square.getWidth());
+    assertEquals(65f / 24, (float) xpan.getWidth() / xpan.getHeight(), .012);
+    CameraRoll roll = a.roll;
+    roll.begin(1);
+    roll.processing(1, null, null);
+    roll.interrupted(1);
+    assertTrue(roll.latest().pending());
+    roll.begin(2);
+    a.openLast();
+    roll.fail(2, "Ghi ảnh thất bại");
+    CameraRoll.Item item = roll.viewer.current;
+    assertEquals(2, item.ticket);
+    assertTrue(item.error != null);
+    assertFalse(roll.viewer.share.isEnabled());
+    roll.acceptDraft(item, square, square);
+    assertNull(item.image());
+    roll.viewer.dismiss();
+    galleryIdle();
+    assertEquals(1, roll.latest().ticket);
+    for (int i = 3; i < 100; i++) roll.begin(i);
+    assertEquals(CameraRoll.LIMIT, roll.items.size());
+    assertEquals(99, roll.latest().ticket);
+  }
+
+  @Test
+  public void galleryRecentLayout() throws Exception {
+    profile();
+    galleryStorage();
+    String path = System.getProperty("netgt.samples");
+    for (String file : new String[] {"night", "smile", "coast"}) {
+      byte[] bytes =
+          path == null
+              ? galleryJpeg(0xff1f5f78)
+              : java.nio.file.Files.readAllBytes(new File(path, file + ".jpg").toPath());
+      int ticket = a.roll.items.size() + 1;
+      a.roll.begin(ticket);
+      Bitmap photo = CameraRoll.decodeDraft(bytes, false, false);
+      a.roll.acceptDraft(a.roll.latest(), photo, CameraRoll.small(photo));
+      a.remember(ticket, MediaFiles.save(a, "jpg", out -> out.write(bytes)));
+    }
+    a.album.performClick();
+    CameraRoll.Item now = a.roll.latest();
+    galleryWait(() -> now.loaded > 0);
+    galleryIdle();
+    render("gallery12");
+    assertTrue(a.roll.viewer.shown());
+    assertEquals("3 / 3", a.roll.viewer.count.getText().toString());
+    assertSame(now, a.roll.viewer.current);
+    a.onBackPressed();
+    galleryIdle();
+    assertFalse(a.roll.viewer.shown());
+  }
+
+  @Test
+  public void galleryExifAndCloseDuringWrite() throws Exception {
+    profile();
+    galleryStorage();
+    File f = new File(a.getCacheDir(), "rotate12.jpg");
+    java.nio.file.Files.write(f.toPath(), galleryJpeg(Color.MAGENTA));
+    android.media.ExifInterface exif = new android.media.ExifInterface(f);
+    exif.setAttribute("Orientation", "6");
+    exif.saveAttributes();
+    byte[] bytes = java.nio.file.Files.readAllBytes(f.toPath());
+    Bitmap upright = CameraRoll.decodeDraft(bytes, false, false);
+    assertEquals(900, upright.getWidth());
+    assertEquals(640, upright.getHeight());
+    CameraRoll roll = a.roll;
+    a.captureIndex = 4;
+    roll.begin(4);
+    roll.processing(4, bytes, null);
+    a.layout.panAlbum.performClick();
+    assertTrue(roll.viewer.shown());
+    roll.viewer.dismiss();
+    galleryIdle();
+    a.releaseSession();
+    assertTrue(roll.latest().pending());
+    MediaFiles saved = MediaFiles.save(a, "jpg", out -> out.write(bytes));
+    a.remember(4, saved);
+    assertFalse(roll.latest().pending());
+    a.album.performClick();
+    galleryWait(() -> roll.latest().loaded > 0);
+    assertEquals(900, roll.latest().preview.getWidth());
+    assertSame(roll.latest(), roll.viewer.current);
   }
 }

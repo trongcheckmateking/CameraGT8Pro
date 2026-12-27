@@ -26,7 +26,11 @@ final class Glyph extends View {
       STACK = 19,
       STAMP = 20,
       GEAR = 21,
-      SUN = 22;
+      SUN = 22,
+      SHARE = 23,
+      INFO = 24,
+      EXTERNAL = 25,
+      PLAY = 26;
   static final int INK = 0xfff5f7f4, LIME = 0xffffb500, RED = 0xffff6059;
   private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
   private final int kind;
@@ -144,6 +148,36 @@ final class Glyph extends View {
         c.drawLine(0, -9, 0, -11, p);
         c.rotate(45);
       }
+    } else if (kind == SHARE) {
+      c.drawCircle(-8, 0, 2.7f, p);
+      c.drawCircle(7, -8, 2.7f, p);
+      c.drawCircle(7, 8, 2.7f, p);
+      c.drawLine(-5.5f, -1.5f, 4.5f, -6.6f, p);
+      c.drawLine(-5.5f, 1.5f, 4.5f, 6.6f, p);
+    } else if (kind == INFO) {
+      c.drawCircle(0, 0, 10, p);
+      c.drawLine(0, -1, 0, 5, p);
+      p.setStyle(Paint.Style.FILL);
+      c.drawCircle(0, -5, 1.2f, p);
+    } else if (kind == EXTERNAL) {
+      Path path = new Path();
+      path.moveTo(-1, -9);
+      path.lineTo(-9, -9);
+      path.lineTo(-9, 9);
+      path.lineTo(9, 9);
+      path.lineTo(9, 1);
+      c.drawPath(path, p);
+      c.drawLine(-1, 1, 10, -10, p);
+      c.drawLine(10, -10, 3, -10, p);
+      c.drawLine(10, -10, 10, -3, p);
+    } else if (kind == PLAY) {
+      Path path = new Path();
+      path.moveTo(-5, -9);
+      path.lineTo(10, 0);
+      path.lineTo(-5, 9);
+      path.close();
+      p.setStyle(Paint.Style.FILL);
+      c.drawPath(path, p);
     } else if (kind == BACK) {
       c.drawLine(-9, 0, 9, 0, p);
       c.drawLine(-9, 0, -2, -7, p);
@@ -183,7 +217,10 @@ final class Glyph extends View {
         p.setColor(LIME);
         float start = android.os.SystemClock.uptimeMillis() * .36f % 360;
         c.drawArc(-20, -20, 20, 20, start, 110, false, p);
-        if (android.animation.ValueAnimator.areAnimatorsEnabled()) postInvalidateOnAnimation();
+        if (android.animation.ValueAnimator.areAnimatorsEnabled()
+            && isShown()
+            && (!(getContext() instanceof MainActivity)
+                || !((MainActivity) getContext()).roll.viewer.shown())) postInvalidateDelayed(32);
         p.setColor(INK);
       }
       if (thumb != null) {
