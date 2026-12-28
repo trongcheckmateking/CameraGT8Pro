@@ -38,6 +38,17 @@ final class Glyph extends View {
   int focusColor = LIME;
   float fx = -1, fy;
   boolean saving;
+  int burst;
+  int tilt = Integer.MIN_VALUE;
+
+  void level(int degrees) {
+    int next = degrees < 0 ? Integer.MIN_VALUE : ((degrees + 45) % 90) - 45;
+    if (next != tilt) {
+      tilt = next;
+      invalidate();
+    }
+  }
+
   Bitmap thumb;
   long focusStarted;
 
@@ -63,6 +74,18 @@ final class Glyph extends View {
           c.drawLine(w * i / 3, 0, w * i / 3, h, p);
           c.drawLine(0, h * i / 3, w, h * i / 3, p);
         }
+      }
+      if (fx < 0 && tilt != Integer.MIN_VALUE) {
+        c.save();
+        c.translate(w * .5f, h * .5f);
+        p.setStrokeWidth(2 * d);
+        p.setColor(0xccffffff);
+        c.drawLine(-52 * d, 0, -30 * d, 0, p);
+        c.drawLine(30 * d, 0, 52 * d, 0, p);
+        c.rotate(-tilt);
+        p.setColor(Math.abs(tilt) <= 1 ? LIME : 0xccffffff);
+        c.drawLine(-24 * d, 0, 24 * d, 0, p);
+        c.restore();
       }
       if (fx >= 0) {
         p.setColor(focusColor);
@@ -97,6 +120,12 @@ final class Glyph extends View {
       p.setColor(movie ? RED : 0xffe6e6e6);
       if (recording) c.drawRoundRect(-13, -13, 13, 13, 4, 4, p);
       else c.drawCircle(0, 0, 32, p);
+      if (burst > 0) {
+        p.setTextSize(22);
+        p.setColor(Color.BLACK);
+        p.setTextAlign(Paint.Align.CENTER);
+        c.drawText(String.valueOf(burst), 0, 8, p);
+      }
     } else if (kind == SUN) {
       c.drawCircle(0, 0, 5.5f, p);
       for (int k = 0; k < 8; k++) {

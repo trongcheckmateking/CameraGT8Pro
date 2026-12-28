@@ -128,7 +128,7 @@ final class Shot {
     final Look look;
     final Map<String, CameraCharacteristics> modules;
     final Light light;
-    final boolean night, texture, xpan, square, smart;
+    final boolean night, texture, xpan, square, smart, mirror;
     final FrameStyle frame;
     final CaptureResult previous;
 
@@ -136,6 +136,10 @@ final class Shot {
       engine = a.engine;
       look = a.applied();
       main = a.cc;
+      mirror =
+          main != null
+              && Integer.valueOf(LENS_FACING_FRONT).equals(main.get(LENS_FACING))
+              && a.prefs.getBoolean("mirror", false);
       zoom = a.viewZoom();
       cameraZoom = a.zoom;
       cropFactor = a.cropFactor;

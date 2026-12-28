@@ -18,6 +18,11 @@ final class FilmPrint {
   private final String model;
   private final FrameStyle f;
 
+  // Flip horizontally in display space, including for 90/270 degree JPEGs.
+  static int reflected(int orientation) {
+    return orientation < 1 || orientation > 8 ? 2 : ((orientation - 1) ^ 1) + 1;
+  }
+
   static Matrix upright(int orientation) {
     Matrix m = new Matrix();
     switch (orientation) {

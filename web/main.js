@@ -39,6 +39,9 @@ let s = init(),
   sc = 0,
   front = false,
   zoom = 1,
+  visualZoom = 1,
+  frameRequest = 0,
+  lastDraw = 0,
   teleSample = false,
   ex = 0,
   cn = false,
@@ -99,7 +102,7 @@ function dialog(title, str, txt) {
 listen("dialog-close", () => $("dialog").close());
 listen("info", () =>
   dialog(
-    "Mô phỏng màu",
+    "Nét GT Lab 0.15.0 · Mô phỏng màu",
     "Ảnh mẫu từ Unsplash. Ảnh bạn chọn được xử lý cục bộ. Tất cả bảng màu do Nét GT tự phối, lấy cảm hứng từ các phong cách được ghi tên. Thông số máy, lấy nét, tỉ lệ zoom, ảnh động và quay video đều được mô phỏng. Không sử dụng camera hay micro.",
   ),
 );
@@ -424,7 +427,7 @@ $("file").onchange = (e) => {
   im.src = url;
 };
 function transform() {
-  const v = zoomScale();
+  const v = zoomScale(visualZoom);
   for (let c of [$("scene"), $("plain"), $("leftPeek"), $("rightPeek")]) {
     c.style.transformOrigin = sc === 1 ? "50% 17%" : "50% 50%";
     c.style.transform = "scale(" + (front ? -v : v) + "," + v + ")";
@@ -448,19 +451,42 @@ function maxZoom() {
 }
 // The normal demo input represents the wide field. In the optional tele demo
 // the same source represents a 20x JPEG so the user can inspect the extra crop.
-function zoomScale() {
-  if (teleSample && maxZoom() === 120 && zoom >= 20) return zoom / 20;
-  return mode === "gr" ? zoom / 14 : front ? zoom : zoom / rearMin;
+function zoomScale(value = zoom) {
+  if (teleSample && maxZoom() === 120 && value >= 20) return value / 20;
+  return mode === "gr" ? value / 14 : front ? value : value / rearMin;
+}
+// Keep one animation alive across drag events. The shutter resolves to the
+// requested crop immediately, regardless of the display refresh rate.
+function settleZoom() {
+  cancelAnimationFrame(frameRequest);
+  frameRequest = 0;
+  visualZoom = zoom;
+  paintZoom();
+}
+function zoomFrame(now) {
+  const dt = clamp(now - lastDraw, 4, 42);
+  lastDraw = now;
+  const delta = Math.log(zoom / visualZoom);
+  if (Math.abs(delta) < .003 || reduced.matches || !options9.smoothPreview) return settleZoom();
+  const near = Math.min(Math.abs(Math.log(visualZoom)), Math.abs(Math.log(visualZoom / 3)));
+  const speed = (.56 + .44 * Math.min(1, near / .3)) * dt * .006;
+  visualZoom *= Math.exp(clamp(delta * (1 - Math.exp(-dt / 40)), -speed, speed));
+  paintZoom();
+  frameRequest = requestAnimationFrame(zoomFrame);
 }
 listen("cropInfo", () => {
   teleSample = !teleSample;
   zoomDraw();
   showDial(2600);
 });
-function zoomDraw() {
+let railSteps = [];
+function zoomDraw(smooth = false) {
   show($("farStops"), maxZoom() === 120);
   const far = maxZoom() === 120 && zoom >= 20;
-  if (!far) teleSample = false;
+  if (!far && teleSample) {
+    teleSample = false;
+    smooth = false;
+  }
   const hint = $("cropInfo");
   show(hint, far);
   if (far) {
@@ -492,15 +518,33 @@ function zoomDraw() {
       );
     }
   }
+  railSteps = steps;
+  if (!smooth || reduced.matches || !options9.smoothPreview || mode === "gr" || visualZoom === zoom)
+    return settleZoom();
+  if (!frameRequest) {
+    lastDraw = performance.now();
+    frameRequest = requestAnimationFrame(zoomFrame);
+  }
+}
+function paintZoom() {
+  const wrap = $("zoom"), steps = railSteps, gr = mode === "gr";
+  const shown = +visualZoom.toFixed(visualZoom < 1 ? 2 : 1);
   let activeIndex = steps.reduce(
-    (best, n, i) => (Math.abs(Math.log(n / zoom)) < Math.abs(Math.log(steps[best] / zoom)) ? i : best),
+    (best, n, i) => (Math.abs(Math.log(n / visualZoom)) < Math.abs(Math.log(steps[best] / visualZoom)) ? i : best),
     0,
   );
   if (gr && zoom === 35) activeIndex = 0;
+  if (!gr && mode !== "xpan") {
+    let at = 0;
+    while (at + 1 < steps.length && steps[at + 1] <= visualZoom) at++;
+    if (at + 1 < steps.length)
+      at += clamp(Math.log(visualZoom / steps[at]) / Math.log(steps[at + 1] / steps[at]), 0, 1);
+    wrap.style.setProperty("--at", frameRequest ? at : activeIndex);
+  }
   steps.forEach((n, i) => {
     const b = wrap.children[i],
       picked = i === activeIndex,
-      value = picked ? zoom : n;
+      value = picked ? shown : n;
     const display = gr
       ? "<span>" + value + '<small class="mm">mm</small></span>'
       : (value >= 20 ? Math.round(value) : value) + (picked ? "×" : "");
@@ -533,7 +577,7 @@ function setZ(n) {
     mode === "gr"
       ? clamp(Math.round(n), 14, Math.round(20 * grBase))
       : clamp(Math.round(n * (n < 1 ? 100 : 10)) / (n < 1 ? 100 : 10), front ? 1 : rearMin, maxZoom());
-  zoomDraw();
+  zoomDraw(true);
   if (prevLevel !== correctionLevel()) {
     swatches();
     paint();
@@ -580,7 +624,7 @@ function drawDial() {
     cx = w / 2,
     r = w * 0.72,
     cy = r + 49;
-  const z = mode === "gr" ? zoom / grBase : zoom;
+  const z = mode === "gr" ? visualZoom / grBase : visualZoom;
   const low = front ? 1 : rearMin,
     high = maxZoom();
   ctx.setTransform(2, 0, 0, 2, 0, 0);
@@ -596,7 +640,13 @@ function drawDial() {
   ctx.fillStyle = "#ffb500";
   ctx.font = "600 18px sans-serif";
   ctx.textAlign = "center";
-  ctx.fillText(mode === "gr" ? "≈" + zoom + " mm" : zoom + "×", cx, 27);
+  ctx.fillText(mode === "gr" ? "≈" + zoom + " mm" : +z.toFixed(z < 1 ? 2 : 1) + "×", cx, 27);
+  if (mode === "photo") {
+    ctx.fillStyle = "#dedede";
+    ctx.font = "12px sans-serif";
+    const field = front ? "Trước" : z < .91 ? "Siêu rộng" : z < 3 ? "Chính" : z > 20 ? "Zoom số" : "Tele";
+    ctx.fillText("Mô phỏng · " + field, cx, 110);
+  }
   ctx.lineWidth = 1;
   for (let k = -12; k <= Math.ceil(Math.log2(high) * 12); k++) {
     const f = 2 ** (k / 12),
@@ -1011,7 +1061,7 @@ listen("flip", () => {
 });
 listen("looks", openPalette);
 listen("lookTag", openPalette);
-function cropScene() {
+function cropScene(preview = false) {
   clearTimeout(refreshTimer);
   paint();
   const v = $("view"),
@@ -1030,7 +1080,7 @@ function cropScene() {
   }
   const g = out.getContext("2d");
   g.filter = img.style.filter;
-  if (front) {
+  if (front && (preview || options9.mirror || mode === "video")) {
     g.translate(out.width, 0);
     g.scale(-1, 1);
   }
@@ -1073,6 +1123,7 @@ function timer() {
     String(Math.floor(sec / 60)).padStart(2, "0") + ":" + String(sec % 60).padStart(2, "0");
 }
 function shoot() {
+  settleZoom();
   stopSuggestion();
   if (mode === "video") {
     if (video) {
@@ -1247,6 +1298,7 @@ view.onpointerup = (e) => {
   if (Math.abs(dx) > 36 && Math.abs(dx) > Math.abs(dy)) return shift(dx > 0 ? -1 : 1);
   if (dy > 52 && Math.abs(dx) < 40 && !busy()) return settings();
   if (Math.abs(dx) + Math.abs(dy) > 19) return;
+  settleZoom();
   show($("evbox"), false);
   const f = $("reticle"),
     r = view.getBoundingClientRect();
@@ -1267,6 +1319,7 @@ view.onpointerup = (e) => {
     ],
     3000,
   );
+  if (options9.tapShot && mode === "photo" && !quickOpen() && !busy()) shoot();
 };
 view.onwheel = (e) => {
   e.preventDefault();
@@ -1294,24 +1347,45 @@ $("rail").addEventListener(
   true,
 );
 const shutter = $("shutter");
+let burstTimer = 0, burstCount = 0;
+function releaseBurst() {
+  clearTimeout(burstTimer);
+  burstCount = 0;
+  delete shutter.dataset.burst;
+}
+function shootNext() {
+  if (drag == null || busy() || mode !== "photo" || activeSheet || quickOpen() || document.hidden)
+    return releaseBurst();
+  dragged = true;
+  shutter.dataset.burst = String(++burstCount);
+  shoot();
+  if (burstCount < 10) burstTimer = setTimeout(shootNext, 220);
+}
+window.addEventListener("blur", releaseBurst);
 shutter.onpointerdown = (e) => {
   if (mode === "xpan") return;
   drag = e.clientY;
   dragged = false;
   shutter.setPointerCapture(e.pointerId);
+  if (options9.holdBurst && mode === "photo" && !delay && !quickOpen())
+    burstTimer = setTimeout(shootNext, 380);
 };
 shutter.onpointermove = (e) => {
-  if (drag == null || busy()) return;
+  if (drag == null || busy() || burstCount) return;
   const dy = e.clientY - drag;
+  if (Math.abs(dy) > 16) clearTimeout(burstTimer);
   dragged = dy > 24;
   shutter.firstElementChild.style.transform = "translateY(" + clamp(dy, 0, 17) + "px)";
 };
 shutter.onpointercancel = () => {
+  releaseBurst();
   drag = null;
   shutter.firstElementChild.style.transform = "";
 };
 shutter.onpointerup = (e) => {
-  if (!busy() && drag != null && (dragged || e.clientY - drag > 24)) {
+  const wasBurst = burstCount > 0;
+  releaseBurst();
+  if (!wasBurst && !busy() && drag != null && (dragged || e.clientY - drag > 24)) {
     dragged = true;
     change(mode === "gr" ? "photo" : "gr");
   }
@@ -1344,8 +1418,6 @@ function reset() {
   quality = "4K";
   resolution = 200;
   fps = 30;
-  saved = null;
-  captures = [];
   show($("evbox"), false);
   show($("hint"), false);
   $("screen").classList.remove("clean");
@@ -1426,5 +1498,28 @@ if (query.get("tele") === "1" && mode === "photo" && !quickOpen()) {
   load(2, true);
   teleSample = true;
   setZ(20);
+  settleZoom();
   showDial(12000);
 } else if (query.get("dial") === "1" && !quickOpen()) showDial(7500);
+
+// Optional walkthrough. The first touch or key hands the camera back to the user.
+if (query.get("tour") === "1" && mode === "photo" && !quickOpen() && !activeSheet) {
+  const stops = [rearMin, 1, 3, 6, 3, 1];
+  let automatic = true;
+  let next;
+  function stopTour() {
+    automatic = false;
+    clearTimeout(next);
+    for (const event of ["pointerdown", "keydown", "wheel"]) window.removeEventListener(event, stopTour, true);
+  }
+  function visit() {
+    if (!automatic || !stops.length || document.hidden) return stopTour();
+    setZ(stops.shift());
+    showDial(4400);
+    next = setTimeout(visit, 930);
+  }
+  for (const event of ["pointerdown", "keydown", "wheel"]) window.addEventListener(event, stopTour, true);
+  showDial(7500);
+  if (!reduced.matches) next = setTimeout(visit, 620);
+  else stopTour();
+}

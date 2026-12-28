@@ -383,6 +383,22 @@ final class CameraSheets {
           "Trợ giúp về bố cục",
           a.prefs.getBoolean("grid", true) ? "3 × 3" : "Tắt",
           () -> showTab(3));
+      if (!ShutterActions.required())
+        toggle(
+            g,
+            "Âm thanh chụp",
+            "Phát khi camera bắt đầu phơi sáng.",
+            a.prefs.getBoolean("clickSound", false),
+            () -> {
+              save("clickSound", !a.prefs.getBoolean("clickSound", false));
+              a.layout.actions.prepareSound();
+            });
+      toggle(
+          g,
+          "Ảnh selfie chụp qua gương",
+          "Lật ảnh JPEG thường từ camera trước. Giữ chữ trên khung ảnh đọc được.",
+          a.prefs.getBoolean("mirror", false),
+          () -> save("mirror", !a.prefs.getBoolean("mirror", false)));
       toggle(
           g,
           "Lưu thêm JPEG gốc",
@@ -409,6 +425,23 @@ final class CameraSheets {
       LinearLayout info = group("");
       pick(
           info,
+          "Giới thiệu về Camera",
+          "Nét GT Lab " + MainActivity.VERSION,
+          () -> {
+            new AlertDialog.Builder(a)
+                .setTitle("Nét GT Lab " + MainActivity.VERSION)
+                .setMessage(
+                    "Camera2 · "
+                        + android.os.Build.MODEL
+                        + "\n"
+                        + "Ảnh và video lưu trong DCIM/NetGT. Tất cả xử lý diễn ra trên máy. Báo"
+                        + " cáo Camera2 chỉ được xuất khi bạn chọn. Các phong cách màu do Nét GT tự"
+                        + " phối.")
+                .setPositiveButton("Đóng", null)
+                .show();
+          });
+      pick(
+          info,
           "Thông số camera đang dùng",
           "",
           () -> {
@@ -431,6 +464,7 @@ final class CameraSheets {
             close();
             a.naturalBaseline();
           });
+      pick(group(""), "Khôi phục mặc định", "", this::confirmReset);
     } else if (which == 3) {
       LinearLayout g = group("Trợ giúp về bố cục");
       toggle(
@@ -443,12 +477,37 @@ final class CameraSheets {
             save("grid", enabled);
             a.guide.setSelected(enabled);
           });
+      if (a.orientation.canDetectOrientation())
+        toggle(
+            g,
+            "Đường cân bằng",
+            "Đường giữa chuyển vàng khi máy thẳng.",
+            a.prefs.getBoolean("level", false),
+            () -> {
+              save("level", !a.prefs.getBoolean("level", false));
+              a.guide.level(-1);
+            });
       pick(g, "Quay lại cài đặt chung", "", () -> showTab(0));
     } else if (which == 1) {
       LinearLayout g = group("");
       if (a.mode == VIDEO) {
         pick(g, "Mở tùy chỉnh Ảnh", "Chuyển sang Ảnh", () -> advanced(PHOTO));
         return;
+      }
+      if (a.mode == PHOTO && a.vendor == null) {
+        if (!a.highRes)
+          toggle(
+              g,
+              "Giữ nút để chụp liên tiếp",
+              "Tối đa 10 ảnh. Tắt hẹn giờ trước khi giữ.",
+              a.prefs.getBoolean("holdBurst", false),
+              () -> save("holdBurst", !a.prefs.getBoolean("holdBurst", false)));
+        toggle(
+            g,
+            "Chạm để chụp",
+            "Chạm chủ thể để đo sáng, lấy nét nếu có và chụp.",
+            a.prefs.getBoolean("tapShot", false),
+            () -> save("tapShot", !a.prefs.getBoolean("tapShot", false)));
       }
       pick(
           g,
@@ -476,6 +535,24 @@ final class CameraSheets {
               close();
               a.zoomRow.openDial();
             });
+      if (a.vendor == null && a.mode != XPAN && a.zoomRange.getUpper() > a.zoomRange.getLower()) {
+        toggle(
+            g,
+            "Làm mượt khung ngắm",
+            "Nối chuyển động khi ảnh xem trước khớp với dữ liệu Camera2.",
+            a.prefs.getBoolean("smoothPreview", true),
+            () -> {
+              save("smoothPreview", !a.prefs.getBoolean("smoothPreview", true));
+              a.zoomPreview.stop();
+            });
+        if (a.modules.size() > 1)
+          toggle(
+              g,
+              "Rung khi đổi ống kính",
+              "Chỉ khi Camera2 báo đổi cảm biến trong lúc zoom.",
+              a.prefs.getBoolean("lensTick", false),
+              () -> save("lensTick", !a.prefs.getBoolean("lensTick", false)));
+      }
       if (a.process() && a.adapt != Optics.Light.OFF)
         toggle(
             g,
@@ -549,6 +626,27 @@ final class CameraSheets {
           a.mode == VIDEO ? "Video" : "Chuyển sang Video",
           () -> advanced(VIDEO));
     }
+  }
+
+  void confirmReset() {
+    new AlertDialog.Builder(a)
+        .setTitle("Khôi phục mặc định?")
+        .setMessage(
+            "Đặt lại cài đặt, màu và khung ảnh rồi mở lại camera. Ảnh, video và báo cáo đã lưu vẫn"
+                + " được giữ.")
+        .setNegativeButton("Hủy", null)
+        .setPositiveButton(
+            "Khôi phục",
+            (dialog, which) -> {
+              if (a.blocked() || a.pendingJpegs > 0) {
+                a.say("Chờ camera lưu xong rồi thử lại");
+                return;
+              }
+              close();
+              a.prefs.edit().clear().apply();
+              a.recreate();
+            })
+        .show();
   }
 
   void advanced(int target) {

@@ -423,3 +423,36 @@
 #recentStrip button{flex:0 0 42px;border:2px solid transparent;border-radius:9px;height:45px;padding:1px}
 #recentStrip button[aria-pressed=true]{border-color:var(--gold)}
 #content #recentStrip img{height:100%;object-fit:cover;border-radius:6px}
+
+/* requestAnimationFrame drives both the image and the markings, without
+   restarting a CSS transition on every pointer event. */
+#view canvas { transition: filter .1s; }
+#screen:not([data-mode="gr"]):not([data-mode="xpan"]) #zoom {
+  position:relative;
+  isolation:isolate;
+}
+#screen:not([data-mode="gr"]):not([data-mode="xpan"]) #zoom::before {
+  content:"";
+  position:absolute;
+  inset:0 auto auto 0;
+  width:36px;
+  height:36px;
+  transform:translate3d(calc(var(--at,0) * 39px),0,0);
+  background:#0a0a0aaa;
+  border-radius:50%;
+  pointer-events:none;
+  z-index:-1;
+}
+#screen:not([data-mode="gr"]):not([data-mode="xpan"]) #zoom button[aria-pressed="true"] {
+  background:transparent;
+}
+#shutter[data-burst] { position:relative; }
+#shutter[data-burst]::after {
+  content:attr(data-burst);
+  position:absolute;
+  inset:0;
+  display:grid;
+  place-items:center;
+  color:#111;
+  font:600 21px Be,sans-serif;
+}

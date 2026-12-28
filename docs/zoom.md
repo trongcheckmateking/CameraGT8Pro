@@ -1,5 +1,13 @@
 # Kiểm tra trên realme GT 8 Pro
 
+## Chuyển ống kính trên bản 0.15.0
+
+Ứng dụng giảm kích thước bước zoom khi đi qua vùng gần 1× và 3×. Khi có xác nhận đổi ID vật lý, các bước tiếp theo được giảm thêm trong thời gian ngắn. Mốc trên vòng là tiêu cự để điều khiển. Camera2 mới xác nhận cảm biến đang hoạt động.
+
+`ZoomFrames` ghép chính xác `SENSOR_TIMESTAMP` với dấu thời gian của khung TextureView, chấp nhận cả hai thứ tự nhận dữ liệu. Khi hai khung có khoảng cách 8–75 ms và hướng zoom phù hợp, `ZoomPreview` thay đổi tỉ lệ hiển thị tối đa 1,065 lần giữa hai khung. Khi thu nhỏ, khung rộng hơn được mở dần. Khi phóng to, lượng nội suy bị giới hạn theo bước camera vừa trả và lệnh đã gửi. Không sao chép ảnh, không trộn hai ảnh khác thời điểm. App xóa chuyển động tạm khi lấy nét, chụp, hủy thao tác hoặc đổi phiên. Bỏ qua nội suy nếu thiếu thông số, hệ thống tắt hiệu ứng, đang quay, dùng XPan, tiện ích ROM hoặc cắt số thêm trên JPEG.
+
+Trong `zoomTiming`, `matchedFrames` đếm số cặp khớp dấu thời gian trong lúc zoom và `interpolatedFrames` đếm số cặp đủ điều kiện khởi tạo chuyển động. Cả hai đều là số tích lũy, không phải tốc độ khung hình. Nếu giá trị thứ nhất bằng 0 thì ROM có thể thiếu thông số hoặc dùng hai cơ sở thời gian khác nhau. Khi đó vòng zoom và nhịp gửi lệnh vẫn hoạt động.
+
 ## Zoom ảnh đến 120× từ bản 0.14.0
 
 [Thông số GT 8 Pro của realme Trung Quốc](https://www.realme.com/cn/realme-gt-8-pro/specs) ghi tele quang học 3×, zoom số tối đa 120× khi chụp ảnh và 30× khi quay video bằng ứng dụng của hãng. Camera2 trên máy đã khảo sát cho ứng dụng bên thứ ba gửi lệnh tối đa 20×. ROM tự chọn cảm biến, kể cả khi đang yêu cầu zoom lớn.

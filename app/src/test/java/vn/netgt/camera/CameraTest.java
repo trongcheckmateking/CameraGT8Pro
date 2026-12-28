@@ -304,7 +304,7 @@ public class CameraTest {
     assertTrue(
         new android.media.ExifInterface(new ByteArrayInputStream(engineBytes))
             .getAttribute("Software")
-            .contains("0.14.0 H"));
+            .contains("0.15.0 H"));
     Shot digital =
         new Shot(
             Optics.Lens.TELE,
@@ -355,6 +355,18 @@ public class CameraTest {
     Bitmap sqBitmap = BitmapFactory.decodeByteArray(sqBytes, 0, sqBytes.length);
     assertEquals(sqBitmap.getWidth(), sqBitmap.getHeight());
     assertEquals(320, sqBitmap.getHeight());
+    meta.setAttribute("Orientation", "1");
+    meta.saveAttributes();
+    byte[] face = java.nio.file.Files.readAllBytes(input.toPath());
+    Clarity.Saved mirrored =
+        Clarity.save(a, face, false, false, false, null, digital, Engine.GT, 1, true);
+    assertTrue(mirrored.status, mirrored.file.filename.endsWith("_MIRROR.jpg"));
+    byte[] mirroredData = results.get(mirrored.file.uri).toByteArray();
+    Bitmap reflected = BitmapFactory.decodeByteArray(mirroredData, 0, mirroredData.length);
+    assertEquals(242, Color.red(reflected.getPixel(65, 75)), 3);
+    assertEquals(54, Color.red(reflected.getPixel(1120, 75)), 3);
+    Bitmap draft = CameraRoll.decodeDraft(face, false, false, 1, true);
+    assertEquals(242, Color.red(draft.getPixel(60, 55)), 3);
     MediaFiles report = MediaFiles.save(a, "json", out -> out.write("{}".getBytes()));
     assertEquals("{}", results.get(report.uri).toString());
     int n = results.size();
@@ -1579,7 +1591,11 @@ public class CameraTest {
     sheets.close();
     sheets.settings(1);
     LinearLayout settings = (LinearLayout) sheets.list.getChildAt(0);
-    settings.getChildAt(2).performClick();
+    View lensRow = null;
+    for (int i = 0; i < settings.getChildCount(); i++)
+      if (hasLabel(settings.getChildAt(i), "Tiêu cự ống kính")) lensRow = settings.getChildAt(i);
+    assertNotNull(lensRow);
+    lensRow.performClick();
     assertFalse(sheets.sheet.isShowing());
     assertEquals(View.VISIBLE, a.zoomRow.dial.getVisibility());
     a.timing.frame(12);
@@ -2570,5 +2586,159 @@ public class CameraTest {
         Integer.valueOf(2),
         a.previewRequest().get(CaptureRequest.CONTROL_AE_EXPOSURE_COMPENSATION));
     a.closeDevice();
+  }
+
+  @Test
+  public void burstHoldStartsOnceAndRespectsBackpressure() throws Exception {
+    afSetup();
+    a.prefs.edit().putBoolean("holdBurst", true).apply();
+    int ticket = a.captureIndex;
+    touch(a.shutter, 0, 22, 22);
+    ShadowLooper.idleMainLooper(400, java.util.concurrent.TimeUnit.MILLISECONDS);
+    assertEquals(ticket + 1, a.captureIndex);
+    assertTrue(a.waiting);
+    assertEquals(1, a.shutter.burst);
+    ShadowLooper.idleMainLooper(300, java.util.concurrent.TimeUnit.MILLISECONDS);
+    assertEquals(ticket + 1, a.captureIndex);
+    a.waiting = false;
+    a.queuedJpeg();
+    ShadowLooper.idleMainLooper(230, java.util.concurrent.TimeUnit.MILLISECONDS);
+    assertEquals(ticket + 2, a.captureIndex);
+    assertTrue(a.waiting);
+    a.waiting = false;
+    a.queuedJpeg();
+    ShadowLooper.idleMainLooper(440, java.util.concurrent.TimeUnit.MILLISECONDS);
+    assertEquals(2, a.pendingJpegs);
+    assertEquals(ticket + 2, a.captureIndex);
+    touch(a.shutter, 1, 22, 22);
+    assertEquals(0, a.shutter.burst);
+    a.finishJpeg();
+    ShadowLooper.idleMainLooper(480, java.util.concurrent.TimeUnit.MILLISECONDS);
+    assertEquals(ticket + 2, a.captureIndex);
+    a.finishJpeg();
+    a.closeDevice();
+  }
+
+  @Test
+  public void burstCancelAndTimerCannotLeakIntoEachOther() throws Exception {
+    afSetup();
+    a.prefs.edit().putBoolean("holdBurst", true).apply();
+    int ticket = a.captureIndex;
+    touch(a.shutter, 0, 25, 30);
+    touch(a.shutter, MotionEvent.ACTION_CANCEL, 25, 30);
+    ShadowLooper.idleMainLooper(410, java.util.concurrent.TimeUnit.MILLISECONDS);
+    assertEquals(ticket, a.captureIndex);
+    a.timerSeconds = 3;
+    touch(a.shutter, 0, 25, 30);
+    ShadowLooper.idleMainLooper(500, java.util.concurrent.TimeUnit.MILLISECONDS);
+    assertEquals(ticket, a.captureIndex);
+    touch(a.shutter, 1, 25, 30);
+    assertTrue(a.countingDown);
+    assertTrue(a.cancelTimer());
+    a.closeDevice();
+  }
+
+  @Test
+  public void tapShotWaitsForAutofocusOnlyOnIntentionalTap() throws Exception {
+    afSetup();
+    a.prefs.edit().putBoolean("tapShot", true).apply();
+    int ticket = a.captureIndex;
+    touch(a.texture, 0, 85, 60);
+    touch(a.texture, 2, 85, 150);
+    touch(a.texture, 1, 85, 150);
+    assertEquals(ticket, a.captureIndex);
+    touch(a.texture, 0, 85, 60);
+    touch(a.texture, 1, 85, 60);
+    assertEquals(ticket + 1, a.captureIndex);
+    assertTrue(a.tapAf);
+    assertFalse(a.waiting);
+    a.triggerFrame = 80;
+    a.focusResult(a.focusSerial, 81, CONTROL_AF_STATE_FOCUSED_LOCKED, false);
+    assertTrue(a.waiting);
+    a.closeDevice();
+  }
+
+  @Test
+  public void levelAndPhotoPreferences() throws Exception {
+    afSetup();
+    a.guide.level(359);
+    assertEquals(-1, a.guide.tilt);
+    a.guide.level(92);
+    assertEquals(2, a.guide.tilt);
+    a.guide.level(-1);
+    assertEquals(Integer.MIN_VALUE, a.guide.tilt);
+    CameraSheets menu = a.layout.sheets;
+    menu.settings(1);
+    assertTrue(hasLabel(menu.list, "Giữ nút để chụp liên tiếp"));
+    assertTrue(hasLabel(menu.list, "Chạm để chụp"));
+    assertTrue(hasLabel(menu.list, "Làm mượt khung ngắm"));
+    assertTrue(hasLabel(menu.list, "Rung khi đổi ống kính"));
+    menu.showTab(0);
+    assertTrue(hasLabel(menu.list, "Ảnh selfie chụp qua gương"));
+    menu.close();
+    a.closeDevice();
+  }
+
+  @Test
+  public void previewReleasesTransformForFocusAndDisabledAnimation() throws Exception {
+    afSetup();
+    a.setZoom(2);
+    a.zoomPreview.result(100000000L, 2f);
+    a.zoomPreview.texture(100000000L);
+    a.setZoom(1);
+    a.zoomPreview.result(133000000L, 1.5f);
+    a.zoomPreview.texture(133000000L);
+    assertEquals(1.065f, a.texture.getScaleX(), .0001);
+    a.focus(100, 150);
+    assertEquals(1f, a.texture.getScaleX(), 0f);
+    a.prefs.edit().putBoolean("smoothPreview", false).apply();
+    a.setZoom(2);
+    a.zoomPreview.result(200000000L, 2f);
+    a.zoomPreview.texture(200000000L);
+    a.setZoom(1);
+    a.zoomPreview.result(233000000L, 1.5f);
+    a.zoomPreview.texture(233000000L);
+    assertEquals(1f, a.texture.getScaleX(), 0);
+    a.closeDevice();
+  }
+
+  @Test
+  public void selfieSettingFrozenAtPressAndFrontOnly() {
+    profile();
+    a.prefs.edit().putBoolean("mirror", true).apply();
+    assertFalse(new Shot.Request(a).mirror);
+    a.cc = ShadowCameraCharacteristics.newCameraCharacteristics();
+    ShadowCameraCharacteristics front = org.robolectric.shadow.api.Shadow.extract(a.cc);
+    front.set(LENS_FACING, LENS_FACING_FRONT);
+    Shot.Request saved = new Shot.Request(a);
+    a.prefs.edit().putBoolean("mirror", false).apply();
+    assertTrue(saved.mirror);
+    assertFalse(new Shot.Request(a).mirror);
+    for (int ori = 1; ori <= 8; ori++)
+      assertEquals(ori, FilmPrint.reflected(FilmPrint.reflected(ori)));
+  }
+
+  @Test
+  public void resetRequiresConfirmationAndAnEmptyQueue() {
+    profile();
+    a.prefs.edit().putBoolean("tapShot", true).apply();
+    CameraSheets menu = a.layout.sheets;
+    menu.settings(0);
+    assertTrue(hasLabel(menu.list, "Giới thiệu về Camera"));
+    assertTrue(hasLabel(menu.list, "Khôi phục mặc định"));
+    menu.confirmReset();
+    ShadowAlertDialog.getLatestAlertDialog().getButton(AlertDialog.BUTTON_NEGATIVE).performClick();
+    ShadowLooper.idleMainLooper();
+    assertTrue(a.prefs.getBoolean("tapShot", false));
+    a.pendingJpegs = 1;
+    menu.confirmReset();
+    ShadowAlertDialog.getLatestAlertDialog().getButton(AlertDialog.BUTTON_POSITIVE).performClick();
+    ShadowLooper.idleMainLooper();
+    assertTrue(a.prefs.getBoolean("tapShot", false));
+    a.pendingJpegs = 0;
+    menu.confirmReset();
+    ShadowAlertDialog.getLatestAlertDialog().getButton(AlertDialog.BUTTON_POSITIVE).performClick();
+    ShadowLooper.idleMainLooper();
+    assertFalse(a.prefs.contains("tapShot"));
   }
 }

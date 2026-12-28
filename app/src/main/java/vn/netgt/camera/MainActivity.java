@@ -74,7 +74,7 @@ import java.util.concurrent.*;
 
 @SuppressWarnings("deprecation")
 public final class MainActivity extends Activity implements TextureView.SurfaceTextureListener {
-  static final String VERSION = "0.14.0";
+  static final String VERSION = "0.15.0";
   static final int NIGHT = 0, PHOTO = 1, PEOPLE = 2, PRO = 3, VIDEO = 4, GR = 5, XPAN = 6;
   static final int BG = 0xff000000, GRAY = 0xffacb3b8, PANEL = 0xff22262a;
   static final String[] MODES = {"Đêm", "Ảnh", "Chân dung", "Pro", "Video", "RICOH GR", "XPan"};
@@ -101,6 +101,7 @@ public final class MainActivity extends Activity implements TextureView.SurfaceT
   final Map<String, String> seenLenses = new LinkedHashMap<>();
   final PreviewTiming timing = new PreviewTiming();
   final ZoomFlow zoomFlow = new ZoomFlow();
+  final ZoomPreview zoomPreview = new ZoomPreview(this);
 
   boolean hasExtension(int m) {
     return m == mode && vendor != null || extensions.contains(m);
@@ -625,6 +626,7 @@ public final class MainActivity extends Activity implements TextureView.SurfaceT
         new OrientationEventListener(this) {
           @Override
           public void onOrientationChanged(int degrees) {
+            if (guide != null && prefs.getBoolean("level", false)) guide.level(degrees);
             if (degrees != ORIENTATION_UNKNOWN) phoneDegrees = (((degrees + 45) / 90) * 90) % 360;
           }
         };
@@ -662,6 +664,7 @@ public final class MainActivity extends Activity implements TextureView.SurfaceT
     super.onResume();
     resumed = true;
     orientation.enable();
+    layout.actions.prepareSound();
     if (!hasPermission(Manifest.permission.CAMERA) && !requested) {
       requested = true;
       requestPermissions(new String[] {Manifest.permission.CAMERA}, 1);
@@ -674,6 +677,7 @@ public final class MainActivity extends Activity implements TextureView.SurfaceT
     layout.quick.close();
     layout.sheets.close();
     orientation.disable();
+    layout.actions.releaseSound();
     closeDevice();
     super.onPause();
   }
@@ -723,6 +727,7 @@ public final class MainActivity extends Activity implements TextureView.SurfaceT
     long stamp = SystemClock.elapsedRealtime();
     if (resumed && ready && !busy) timing.frame(stamp);
     else timing.breakStream();
+    zoomPreview.texture(t.getTimestamp());
     layout.framing.update(stamp);
     // Reverse landscape can change without a configuration or size change.
     if (mode == XPAN && layout.lastDegrees != layout.degrees()) layout.fitPan();
@@ -930,6 +935,7 @@ public final class MainActivity extends Activity implements TextureView.SurfaceT
   }
 
   void releaseSession() {
+    layout.actions.stop();
     countingDown = false;
     zoomFlow.newStream();
     timing.breakStream();
@@ -993,6 +999,7 @@ public final class MainActivity extends Activity implements TextureView.SurfaceT
     layout.framing.stop();
     layout.quick.close();
     stopVendor();
+    layout.actions.stop();
     int before = mode;
     cropFactor = 1;
     highRes = maxSize;
@@ -1223,7 +1230,10 @@ public final class MainActivity extends Activity implements TextureView.SurfaceT
     else sceneStable.reset();
     zoom = z;
     cropFactor = extra;
-    if (cropChanged) applyCrop(texture.getWidth(), texture.getHeight());
+    if (cropChanged) {
+      zoomPreview.stop();
+      applyCrop(texture.getWidth(), texture.getHeight());
+    }
     if (reset) fastPreview = null;
     boolean changedEv = autoEv != 0;
     releaseGuard();
@@ -1247,6 +1257,7 @@ public final class MainActivity extends Activity implements TextureView.SurfaceT
   }
 
   void openLast() {
+    layout.actions.stop();
     roll.open();
   }
 
@@ -1662,7 +1673,11 @@ public final class MainActivity extends Activity implements TextureView.SurfaceT
     Map<String, String> observations = new LinkedHashMap<>(seenLenses);
     String pacing = timing.summary();
     String zoomSummary =
-        zoomFlow.summary() + " | method=" + (zoomMethod != null ? "ZOOM_RATIO" : "AUTO");
+        zoomFlow.summary()
+            + " | "
+            + zoomPreview.frames.summary()
+            + " | method="
+            + (zoomMethod != null ? "ZOOM_RATIO" : "AUTO");
     List<String> switches = zoomFlow.transitions();
     Map<String, Object> capture = trace.snapshot();
     reporting = true;
@@ -2183,7 +2198,10 @@ public final class MainActivity extends Activity implements TextureView.SurfaceT
           b.setTag(zoomFlow.command(SystemClock.elapsedRealtime(), zoom));
         } else b = previewRequest();
         session.setRepeatingRequest(b.build(), stats, ui);
-        if (zoomOnly) zoomFlow.sent();
+        if (zoomOnly) {
+          zoomFlow.sent();
+          zoomPreview.submitted();
+        }
         return true;
       } catch (Exception e) {
         fastPreview = null;
@@ -2224,6 +2242,7 @@ public final class MainActivity extends Activity implements TextureView.SurfaceT
           String lens = result.get(CaptureResult.LOGICAL_MULTI_CAMERA_ACTIVE_PHYSICAL_ID);
           ZoomFlow.Command cmd =
               r.getTag() instanceof ZoomFlow.Command ? (ZoomFlow.Command) r.getTag() : null;
+          zoomPreview.result(result.get(CaptureResult.SENSOR_TIMESTAMP), actualZoom);
           boolean changed =
               zoomFlow.observe(
                   result.getFrameNumber(),
@@ -2237,6 +2256,7 @@ public final class MainActivity extends Activity implements TextureView.SurfaceT
             rejectZoom(zoom);
             return;
           }
+          if (changed && zoomFlow.physicalSwitch()) zoomRow.switched(lens, now);
           if ((changed || lens == null && zoomRow.dial.lensName != null)
               && zoomRow.dial.isShown()) {
             zoomRow.dial.lensName = moduleLabel(lens);
@@ -2942,6 +2962,7 @@ public final class MainActivity extends Activity implements TextureView.SurfaceT
 
   void photoError(String msg, Exception e) {
     trace.note(captureIndex, "error", msg);
+    layout.actions.stop();
     roll.fail(captureIndex, msg);
     waiting = false;
     stopVendor();
@@ -3018,7 +3039,8 @@ public final class MainActivity extends Activity implements TextureView.SurfaceT
                       look,
                       shot == null ? null : shot.resolve(),
                       shot == null ? Engine.GT : shot.engine,
-                      shot == null ? 1 : shot.cropFactor);
+                      shot == null ? 1 : shot.cropFactor,
+                      shot != null && shot.mirror);
               ui.post(
                   () -> {
                     if (background) {
@@ -3032,6 +3054,7 @@ public final class MainActivity extends Activity implements TextureView.SurfaceT
             } catch (Exception e) {
               ui.post(
                   () -> {
+                    layout.actions.stop();
                     roll.fail(ticket, "Không lưu được ảnh");
                     if (background) {
                       finishJpeg();

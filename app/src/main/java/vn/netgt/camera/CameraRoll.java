@@ -95,11 +95,12 @@ final class CameraRoll {
     if (bytes == null || bytes.length > 16 * 1024 * 1024 || headroom() < 48L * 1024 * 1024) return;
     final boolean square = shot != null && shot.square, pan = shot != null && shot.xpan;
     final float crop = shot == null ? 1 : shot.cropFactor;
+    final boolean mirror = shot != null && shot.mirror;
     drafts.execute(
         () -> {
           if (newest != ticket) return;
           try {
-            Bitmap quick = decodeDraft(bytes, square, pan, crop);
+            Bitmap quick = decodeDraft(bytes, square, pan, crop, mirror);
             Bitmap small = small(quick);
             a.ui.post(() -> acceptDraft(item, quick, small));
           } catch (IOException | RuntimeException | OutOfMemoryError ignored) {
@@ -223,7 +224,16 @@ final class CameraRoll {
 
   static Bitmap decodeDraft(byte[] data, boolean square, boolean pan, float crop)
       throws IOException {
+    return decodeDraft(data, square, pan, crop, false);
+  }
+
+  static Bitmap decodeDraft(byte[] data, boolean square, boolean pan, float crop, boolean mirror)
+      throws IOException {
     Bitmap raw = scaled(ImageDecoder.createSource(ByteBuffer.wrap(data)), 960);
+    if (mirror)
+      raw =
+          Bitmap.createBitmap(
+              raw, 0, 0, raw.getWidth(), raw.getHeight(), FilmPrint.upright(2), false);
     if (crop > 1) {
       Rect c = PhotoZoom.center(raw.getWidth(), raw.getHeight(), crop);
       raw = Bitmap.createBitmap(raw, c.left, c.top, c.width(), c.height());

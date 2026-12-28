@@ -4,6 +4,10 @@ let guideTimer = 0,
   sheetPage = 0;
 const defaults = () => ({
   smart: true,
+  smoothPreview: true,
+  mirror: false,
+  tapShot: false,
+  holdBurst: false,
   clarity: true,
   texture: false,
   night: true,
@@ -32,7 +36,7 @@ function suggestAngle() {
   show(q(".guides"), false);
   layer.className = "";
   active($("compose"), true);
-  const picture = cropScene(),
+  const picture = cropScene(true),
     mini = document.createElement("canvas");
   mini.width = 48;
   mini.height = 64;
@@ -261,6 +265,7 @@ function preferences(page) {
         $("quickFrame").click();
       });
     item("guides", "Trợ giúp về bố cục", "", grid ? "3 × 3" : "Tắt", () => preferences(3));
+    flag("mirror", "Ảnh selfie chụp qua gương", "Lưu ảnh từ camera trước theo chiều của khung ngắm.");
     item("ratio", "Tỷ lệ khung", "", ["Tự động", "4:3", "1:1", "16:9"][ratio], () => {
       ratio = (ratio + 1) % 4;
       fit();
@@ -282,7 +287,13 @@ function preferences(page) {
     });
     item("reset", "Khôi phục mặc định", "", "", () => {
       closeSheet();
-      reset();
+      pop("Khôi phục mặc định?");
+      details("Đặt lại cài đặt, màu và khung ảnh. Các ảnh chụp thử vẫn còn cho đến khi tải lại trang.");
+      line("Hủy", "", close);
+      line("Khôi phục", "", () => {
+        close();
+        reset();
+      });
     });
   } else if (page === 3) {
     group("Trợ giúp về bố cục");
@@ -293,7 +304,11 @@ function preferences(page) {
     });
   } else if (page === 1) {
     group();
-    item("timer", "Phương pháp chụp", "", delay ? delay + " giây" : "Tắt", () => {
+    if (mode === "photo") {
+      flag("holdBurst", "Giữ nút để chụp liên tiếp", "Tối đa 10 ảnh. Tắt hẹn giờ trước khi giữ.");
+      flag("tapShot", "Chạm để chụp", "Chạm chủ thể trong chế độ Ảnh để chụp thử.");
+    }
+    item("timer", "Hẹn giờ", "", delay ? delay + " giây" : "Tắt", () => {
       delay = delay === 0 ? 3 : delay === 3 ? 10 : 0;
       preferences(page);
     });
@@ -301,6 +316,7 @@ function preferences(page) {
       closeSheet();
       showDial(4400);
     });
+    flag("smoothPreview", "Làm mượt khung ngắm", "Mô phỏng chuyển động trên ảnh mẫu.");
     if (options9.clarity)
       flag("smart", "Ước lượng màn trắng", "Ước lượng màn trắng trên ảnh. Xử lý ngay trên thiết bị.");
     flag("clarity", "Giảm màn trắng", "Bảo vệ vùng sáng và màu da.");

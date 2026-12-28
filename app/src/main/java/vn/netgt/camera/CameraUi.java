@@ -17,10 +17,9 @@ final class CameraUi {
   private View curtain;
 
   void exposureStarted(int ticket) {
-    if (ticket != a.captureIndex
-        || !a.waiting
-        || a.roll.viewer.shown()
-        || !android.animation.ValueAnimator.areAnimatorsEnabled()) return;
+    if (ticket != a.captureIndex || !a.waiting || a.roll.viewer.shown()) return;
+    actions.play(ticket);
+    if (!android.animation.ValueAnimator.areAnimatorsEnabled()) return;
     curtain.animate().cancel();
     curtain.setAlpha(.32f);
     curtain.animate().alpha(0f).setDuration(118).start();
@@ -62,11 +61,13 @@ final class CameraUi {
   QuickPalette quick;
   TextView exposureButton;
   boolean expanded;
-  private float initialX, initialY, press;
+  private float initialX, initialY;
+  final ShutterActions actions;
   private int startEv;
   private boolean dragEv;
 
   CameraUi(MainActivity a) {
+    actions = new ShutterActions(a);
     this.a = a;
   }
 
@@ -313,26 +314,7 @@ final class CameraUi {
     a.album.setOnClickListener(v -> a.openLast());
     a.shutter = new Glyph(a, SHUTTER, "Chụp ảnh");
     a.shutter.setOnClickListener(v -> a.shoot());
-    a.shutter.setOnTouchListener(
-        (v, e) -> {
-          if (e.getActionMasked() == MotionEvent.ACTION_DOWN) {
-            press = e.getRawY();
-            v.setPressed(true);
-            Motion.press(v, true);
-            return true;
-          }
-          if (e.getActionMasked() == MotionEvent.ACTION_UP) {
-            v.setPressed(false);
-            Motion.press(v, false);
-            if (e.getRawY() - press > a.dp(24) && !a.blocked())
-              a.selectMode(a.mode == GR ? PHOTO : GR);
-            else v.performClick();
-          } else if (e.getActionMasked() == MotionEvent.ACTION_CANCEL) {
-            v.setPressed(false);
-            Motion.press(v, false);
-          }
-          return true;
-        });
+    a.shutter.setOnTouchListener(actions);
     a.flip = new Glyph(a, SWITCH, "Đổi camera trước sau");
     a.flip.setOnClickListener(
         v -> {
@@ -439,6 +421,9 @@ final class CameraUi {
   }
 
   void bindGestures() {
+    // MotionEvents delivered to a scaled child are in its local coordinates.
+    // Restore screen distances before computing a two-finger scale.
+    Matrix screenSpace = new Matrix();
     ScaleGestureDetector scale =
         new ScaleGestureDetector(
             a,
@@ -460,7 +445,16 @@ final class CameraUi {
             a.zoomRow.cancel();
             a.focusTap = false;
           }
-          scale.onTouchEvent(e);
+          if (e.getPointerCount() > 1 && v.getScaleX() != 1f) {
+            MotionEvent physical = MotionEvent.obtain(e);
+            try {
+              screenSpace.setScale(v.getScaleX(), v.getScaleY(), v.getPivotX(), v.getPivotY());
+              physical.transform(screenSpace);
+              scale.onTouchEvent(physical);
+            } finally {
+              physical.recycle();
+            }
+          } else scale.onTouchEvent(e);
           if (e.getActionMasked() == MotionEvent.ACTION_DOWN) {
             a.focusTap = true;
             dragEv = false;
@@ -501,7 +495,14 @@ final class CameraUi {
                       order[Math.max(0, Math.min(order.length - 1, i + (dx > 0 ? -1 : 1)))]);
                   break;
                 }
-            } else if (Math.abs(dx) + Math.abs(dy) < a.dp(16)) a.focus(e.getX(), e.getY());
+            } else if (Math.abs(dx) + Math.abs(dy) < a.dp(16)) {
+              a.focus(e.getX(), e.getY());
+              if (!quick.open
+                  && !a.blocked()
+                  && a.mode == PHOTO
+                  && a.vendor == null
+                  && a.prefs.getBoolean("tapShot", false)) a.shoot();
+            }
           }
           return true;
         });

@@ -64,7 +64,32 @@ public final class ZoomFlowTest {
     System.out.println("ZoomFlow variable rate OK: 12000 inputs with intermittent stalls");
   }
 
+  static void previewFrames() {
+    ZoomFrames f = new ZoomFrames();
+    long stamp = 500000000L;
+    check(!f.result(stamp,1,1,0) && !f.texture(stamp,1,1), "single sample");
+    stamp += 33000000;
+    check(!f.texture(stamp,1.25f,34), "no prediction with missing metadata");
+    check(!f.result(stamp-1000,1.1f,1.25f,35), "near is not an exact match");
+    check(f.result(stamp,1.1f,1.25f,36), "texture first");
+    check(f.scale(36)==1 && f.scale(52)>1 && f.scale(69)<=1.06501f, "bounded push");
+    check(f.scale(130)==1, "stalled camera settles");
+    stamp += 33000000;
+    f.result(stamp,1f,.9f,61);
+    check(f.texture(stamp,.9f,68) && f.scale(68)>1, "result first");
+    check(f.scale(84)<f.scale(68) && f.scale(101)==1, "reveal wider field");
+    stamp += 33000000;
+    f.result(stamp,1.09f,.8f,100);
+    check(!f.texture(stamp,.8f,101) && f.scale(110)==1, "reversal");
+    check(!f.result(stamp,1.1f,1.25f,103), "duplicate result");
+    check(!f.result(stamp+1,Float.NaN,1f,104), "bad metadata");
+    f.reset();
+    check(f.scale(201)==1 && !f.texture(90000000,1,201), "stream change");
+    System.out.println("Preview interpolation OK: exact pairing, reversal, gaps, settling");
+  }
+
   public static void main(String[] args) {
+    previewFrames();
     changingCadence();
     for (int display : new int[] {60, 90, 120, 144})
       for (int fps : new int[] {24, 30, 60}) run(display, fps);
@@ -74,8 +99,10 @@ public final class ZoomFlowTest {
     ZoomFlow.Command b = flow.command(45, 3f);
     flow.sent();
     check(flow.observe(1, 70, a, "0", "3", .67f, 33000000L), "first module");
+    check(!flow.physicalSwitch(), "first frame should not tick");
     check(!flow.current(a) && flow.current(b), "ignore old target");
     check(flow.observe(2, 105, b, "0", "2", 1f, null), "intermediate switch");
+    check(flow.physicalSwitch(), "tick after confirmed ID change");
     check(!flow.observe(1, 110, a, "0", "3", .67f, null), "discard stale frame");
     check(flow.fallback(2) == 1f, "last valid ratio");
     check(

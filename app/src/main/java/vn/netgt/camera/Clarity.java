@@ -70,10 +70,25 @@ final class Clarity {
       Engine engine,
       float cropFactor)
       throws Exception {
+    return save(context, data, active, portrait, both, look, shot, engine, cropFactor, false);
+  }
+
+  static Saved save(
+      Context context,
+      byte[] data,
+      boolean active,
+      boolean portrait,
+      boolean both,
+      Look look,
+      Shot shot,
+      Engine engine,
+      float cropFactor,
+      boolean mirror)
+      throws Exception {
     boolean cropped = cropFactor > 1;
     String fallback = cropped ? "Chỉ lưu JPEG gốc, chưa cắt zoom · " : "Giữ gốc · ";
     boolean spatial = shot != null && shot.light != Optics.Light.OFF;
-    boolean print = shot != null && (shot.square || shot.xpan || shot.frame.paper != 0);
+    boolean print = shot != null && (mirror || shot.square || shot.xpan || shot.frame.paper != 0);
     boolean colored = look != null && look.active();
     if (engine == Engine.GT && !active && !colored && !spatial && !print && !cropped)
       return original(context, data, "JPEG");
@@ -90,7 +105,7 @@ final class Clarity {
       boolean wide =
           !Bitmap.Config.ARGB_8888.equals(opt.outConfig) && opt.outConfig != null
               || opt.outColorSpace != null && !opt.outColorSpace.isSrgb();
-      if (pixels > 16500000 || pixels <= 0 || wide && !cropped)
+      if (pixels > 16500000 || pixels <= 0 || wide && !cropped && !mirror)
         return original(context, data, fallback + "kích thước / màu");
       if (wide) {
         opt.inPreferredColorSpace = ColorSpace.get(ColorSpace.Named.SRGB);
@@ -180,9 +195,9 @@ final class Clarity {
         }
       }
       if (print) {
-        Bitmap paper =
-            FilmPrint.compose(
-                bmp, src.getAttributeInt(TAG_ORIENTATION, 1), shot, look, android.os.Build.MODEL);
+        int orientation = src.getAttributeInt(TAG_ORIENTATION, 1);
+        if (mirror) orientation = FilmPrint.reflected(orientation);
+        Bitmap paper = FilmPrint.compose(bmp, orientation, shot, look, android.os.Build.MODEL);
         bmp.recycle();
         bmp = paper;
       }
@@ -226,6 +241,7 @@ final class Clarity {
           (shot != null && shot.xpan ? "_XPAN" : shot != null && shot.square ? "_SQ" : "")
               + (shot != null && shot.frame.paper > 0 ? "_FRAME" : "")
               + (colored ? "_" + look.code : "");
+      if (mirror) suffix += "_MIRROR";
       if (cropped) suffix += "_Z" + Math.round(shot.zoom * 10);
       if (suffix.isEmpty())
         suffix = engine != Engine.GT ? "_" + engine.name() : profile != null ? "_GT" : "_TRONG";
@@ -254,7 +270,9 @@ final class Clarity {
                   ? (shot.physical ? "" : "≈")
                       + Shot.label(profile.lens)
                       + (profile.dark > .5f ? " · Đêm" : " · Ngày")
-                  : print ? "Khung" : colored ? look.name : "Trong · " + strength)
+                  : mirror
+                      ? "Ảnh qua gương"
+                      : print ? "Khung" : colored ? look.name : "Trong · " + strength)
               + (both ? " + gốc" : ""));
     } catch (Exception | OutOfMemoryError error) {
       if (copy != null) return new Saved(copy, fallback + "bỏ qua xử lý");

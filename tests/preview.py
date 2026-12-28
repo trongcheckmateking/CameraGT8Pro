@@ -41,6 +41,15 @@ def tap_photo(page, index):
     page.tap(f'[data-engine="{index}"]')
 
 
+def wait_state(page, expression):
+    # Avoid eval in the page so the preview keeps its restrictive CSP.
+    for attempt in range(180):
+        if page.evaluate(expression):
+            return
+        page.wait_for_timeout(24)
+    raise AssertionError(expression)
+
+
 def check(browser, url):
     errors = []
     page = open_view(browser, url, 1280, 840, False, errors)
@@ -360,6 +369,46 @@ def check(browser, url):
     stale = open_view(browser,url+"?engine=3&look=H03&palette=1",390,844,True,errors)
     assert stale.evaluate("s.id===15 && engine===3 && s.bank===3")
     stale.close()
+    actions = open_view(browser, url+"?camera=1&settings=photo",390,844,True,errors)
+    actions.tap('[data-option="holdBurst"]')
+    actions.tap('[data-option="tapShot"]')
+    actions.tap("#prefBack")
+    actions.tap("#view",position={"x":120,"y":133})
+    assert actions.evaluate("captures.length===1")
+    rect = actions.locator("#shutter").bounding_box()
+    actions.mouse.move(rect["x"]+rect["width"]/2,rect["y"]+rect["height"]/2)
+    actions.mouse.down()
+    wait_state(actions, "burstCount>=2")
+    actions.mouse.up()
+    shots = actions.evaluate("captures.length")
+    actions.wait_for_timeout(330)
+    assert 3 <= shots <= 11 and actions.evaluate("captures.length") == shots
+    assert actions.evaluate("burstCount===0 && mode==='photo'")
+    actions.tap("#flip")
+    wait_state(actions, "front && sc===1")
+    assert actions.evaluate("""() => {
+      const raw = cropScene(), y = Math.floor(raw.height*.24);
+      const a = raw.getContext("2d").getImageData(0,y,raw.width,1).data;
+      options9.mirror=true;
+      const b=cropScene().getContext("2d").getImageData(0,y,raw.width,1).data;
+      let diff=0, mean=0;
+      for(let x=1; x<raw.width-1; x++) {
+        diff+=Math.abs(a[4*x]-b[4*(raw.width-1-x)]);
+        mean+=Math.abs(a[4*x]-b[4*x]);
+      }
+      return diff/raw.width<2 && mean/raw.width>5;
+    }""")
+    actions.close()
+    tour=open_view(browser,url+"?camera=1&tour=1",390,844,True,errors)
+    wait_state(tour, "zoom===3 && visualZoom>1 && visualZoom<3")
+    tour.tap('[data-z="1"]')
+    tour.wait_for_timeout(1100)
+    assert tour.evaluate("zoom===1 && visualZoom===1 && frameRequest===0")
+    tour.emulate_media(reduced_motion="reduce")
+    tour.tap('[data-z="3"]')
+    assert tour.evaluate("zoom===3 && visualZoom===3 && frameRequest===0")
+    tour.close()
+    print("Zoom animation, reduced motion, tap, burst and mirror OK")
     assert not errors, errors
 
 

@@ -20,6 +20,57 @@ final class ZoomRail extends LinearLayout {
   private boolean scheduled;
   private final ArrayList<Float> stops = new ArrayList<>();
   private int selected = -2;
+  private final Paint selector = new Paint(Paint.ANTI_ALIAS_FLAG);
+  private long tickTime = -500;
+  private boolean rolling;
+
+  void switched(String lens, long elapsed) {
+    if (!dial.isShown() || !allowed() || lens == null) return;
+    dial.lensName = a.moduleLabel(lens);
+    dial.switchAt = SystemClock.uptimeMillis();
+    if (elapsed - tickTime >= 160 && a.prefs.getBoolean("lensTick", false)) {
+      performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
+      tickTime = elapsed;
+    }
+    dial.invalidate();
+  }
+
+  private float displayed() {
+    float z = a.viewZoom();
+    return android.animation.ValueAnimator.areAnimatorsEnabled()
+        ? a.zoomFlow.dialRatio(z, SystemClock.uptimeMillis())
+        : z;
+  }
+
+  // Draw a single moving highlight underneath the existing buttons. Each
+  // button keeps its original hit target while the highlight travels.
+  @Override
+  protected void dispatchDraw(Canvas c) {
+    if (!stops.isEmpty() && getChildCount() == stops.size()) {
+      float z = displayed();
+      int index = 0;
+      while (index + 1 < stops.size() && z >= stops.get(index + 1)) index++;
+      View v = getChildAt(index);
+      float x = (v.getLeft() + v.getRight()) * .5f;
+      if (index + 1 < stops.size() && z > stops.get(index)) {
+        float t =
+            (float)
+                (Math.log(z / stops.get(index))
+                    / Math.log(stops.get(index + 1) / stops.get(index)));
+        x += t * (getChildAt(index + 1).getLeft() - v.getLeft());
+      }
+      if (!rolling && z == a.viewZoom() && selected >= 0) {
+        View dest = getChildAt(selected);
+        x = (dest.getLeft() + dest.getRight()) * .5f;
+      }
+      float hw = v.getWidth() * .5f, hh = v.getHeight() * .5f, cy = getHeight() * .5f;
+      selector.setColor(0xa8101010);
+      c.drawRoundRect(x - hw, cy - hh, x + hw, cy + hh, hh, hh, selector);
+      if (z != a.viewZoom()) postInvalidateOnAnimation();
+    }
+    super.dispatchDraw(c);
+  }
+
   private final Runnable hide = () -> hideDial();
   private final Runnable hold =
       () -> {
@@ -122,10 +173,9 @@ final class ZoomRail extends LinearLayout {
   void update(float z) {
     if (getChildCount() == 0) return;
     // A canvas redraw is enough during a gesture. Do not relayout text each frame.
-    if (queued && dial.isShown()) {
-      dial.invalidate();
-      return;
-    }
+    boolean moving = queued && dial.isShown();
+    invalidate();
+    dial.invalidate();
     int active = 0;
     double closest = Double.MAX_VALUE;
     for (int i = 0; i < stops.size(); i++) {
@@ -136,15 +186,16 @@ final class ZoomRail extends LinearLayout {
       }
     }
     if (grMm > 0 && Math.abs(z * grMm - 35) < .5f) active = 0;
+    if (moving && rolling && selected == active) return;
+    rolling = moving;
     for (int i = 0; i < getChildCount(); i++) {
       boolean picked = i == active;
       if (!picked && selected != -2 && selected != i) continue;
       TextView item = (TextView) getChildAt(i);
       if (selected != active) {
         item.setTextColor(picked ? LIME : INK);
-        item.setBackground(picked ? a.bg(0xa8101010, 21) : null);
       }
-      float f = picked ? z : stops.get(i);
+      float f = picked && !moving ? z : stops.get(i);
       String text =
           grMm > 0
               ? "≈" + Math.round(f * grMm) + " mm"
@@ -253,6 +304,7 @@ final class ZoomRail extends LinearLayout {
   }
 
   void flush() {
+    a.zoomPreview.stop();
     removeCallbacks(apply);
     scheduled = false;
     a.zoomFlow.resetMotion();
@@ -271,6 +323,7 @@ final class ZoomRail extends LinearLayout {
   }
 
   void cancel() {
+    a.zoomPreview.stop();
     removeCallbacks(hold);
     removeCallbacks(apply);
     removeCallbacks(hide);
@@ -279,6 +332,7 @@ final class ZoomRail extends LinearLayout {
     tracking = moved = queued = scheduled = false;
     a.zoomFlow.resetMotion();
     dial.lensName = null;
+    dial.switchAt = -1000;
     hideDial();
     if (repaint) update(a.viewZoom());
   }
@@ -355,6 +409,7 @@ final class ZoomRail extends LinearLayout {
     final float[] labels = {.5f, .6f, 1, 2, 3, 4, 6, 10, 15, 20, 30, 60, 100};
     final RectF badge = new RectF();
     String lensName;
+    long switchAt = -1000;
 
     Dial() {
       super(a);
@@ -400,7 +455,7 @@ final class ZoomRail extends LinearLayout {
 
     @Override
     protected void onDraw(Canvas c) {
-      float z = a.viewZoom(), d = density, r = radius(), cx = getWidth() / 2f, cy = centerY();
+      float z = displayed(), d = density, r = radius(), cx = getWidth() / 2f, cy = centerY();
       pen.setColor(0xdd101113);
       pen.setStyle(Paint.Style.FILL);
       c.drawCircle(cx, cy, r, pen);
@@ -424,17 +479,24 @@ final class ZoomRail extends LinearLayout {
           c.drawText(shortcuts[i] + "×", x, 25 * d, pen);
         }
       }
-      if (a.cropFactor > 1 || lensName != null && !queued) {
+      if (a.cropFactor > 1 || lensName != null) {
         pen.setTypeface(Typeface.DEFAULT);
         pen.setTextSize(12 * d);
-        pen.setColor(0xffdedede);
+        long age = SystemClock.uptimeMillis() - switchAt;
+        float pulse =
+            age >= 0 && age < 280 && android.animation.ValueAnimator.areAnimatorsEnabled()
+                ? 1 - age / 280f
+                : 0;
+        pen.setColor(pulse > 0 ? LIME : 0xffdedede);
+        if (pulse > 0) postInvalidateOnAnimation();
         c.drawText(
-            a.cropFactor > 1 ? "Zoom số · Cắt từ " + a.ratio(a.zoom) : lensName, cx, 110 * d, pen);
+            a.cropFactor > 1 ? "Zoom số · Cắt từ " + a.ratio(a.zoom) : lensName,
+            cx,
+            (110 + 4 * pulse * pulse) * d,
+            pen);
       }
       pen.setStrokeCap(Paint.Cap.ROUND);
       pen.setStrokeWidth(d);
-      if (android.animation.ValueAnimator.areAnimatorsEnabled())
-        z = a.zoomFlow.dialRatio(z, SystemClock.uptimeMillis());
       if (z != a.viewZoom()) postInvalidateOnAnimation();
       double step = 94 * d / r / Math.log(2);
       double tickAngle = 94 * d / (12 * r);

@@ -21,6 +21,13 @@ final class ZoomFlow {
   private long serial, acknowledged = -1, lastFrame = -1;
   private float confirmed = Float.NaN;
   private String physical;
+  private boolean physicalSwitch;
+  private long switchMotionTime = -1;
+
+  boolean physicalSwitch() {
+    return physicalSwitch;
+  }
+
   private int wrongResults;
   private long wrongSerial;
   private float lastWrong;
@@ -74,6 +81,7 @@ final class ZoomFlow {
   }
 
   void resetMotion() {
+    switchMotionTime = -1;
     lastStep = -1;
     due = 0;
     fractionalDue = 0;
@@ -86,6 +94,7 @@ final class ZoomFlow {
     lastResultAt = -1;
     confirmed = Float.NaN;
     physical = null;
+    physicalSwitch = false;
     serial++;
   }
 
@@ -108,7 +117,12 @@ final class ZoomFlow {
     dialFrom = current;
     if (Math.abs(difference) < .006) return dialTo = target;
     double dt = Math.max(8, Math.min(40, delta));
-    double limit = Math.min(MAX_LOG_STEP, dt * .0046);
+    // Ease through the two frequently crossed focal marks. These are UI
+    // landmarks, not a claim about which physical sensor the ROM selected.
+    double distance = Math.min(Math.abs(Math.log(current)), Math.abs(Math.log(current / 3.0)));
+    double blend = Math.min(1, distance / .30);
+    double limit = Math.min(MAX_LOG_STEP, dt * .0046) * (.56 + .44 * blend);
+    if (switchMotionTime >= 0 && now - switchMotionTime < 110) limit *= .80;
     double move = difference * (1 - Math.exp(-dt / 32));
     move = Math.max(-limit, Math.min(limit, move));
     float result = (float) (current * Math.exp(move));
@@ -156,6 +170,7 @@ final class ZoomFlow {
     if (actual != null && Float.isFinite(actual) && actual > 0) confirmed = actual;
     long gap = lastResultAt < 0 ? 0 : now - lastResultAt;
     lastResultAt = now;
+    physicalSwitch = false;
     if (lens == null || lens.equals(physical)) return false;
     if (physical != null) {
       if (transitions.size() >= 16) transitions.remove(0);
@@ -172,6 +187,8 @@ final class ZoomFlow {
               + actual
               + " | resultGapMs="
               + gap);
+      switchMotionTime = lastStep;
+      physicalSwitch = true;
       changes++;
     }
     physical = lens;

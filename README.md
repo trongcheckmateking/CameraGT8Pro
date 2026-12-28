@@ -1,8 +1,16 @@
 # CameraGT8Pro
 
-**Nét GT Lab 0.14.0** là ứng dụng Camera2 thử nghiệm cho realme GT 8 Pro nội địa (RMX5200). Bản Android và bản mô phỏng web dùng chung 25 công thức màu sRGB. Mọi xử lý ảnh diễn ra trên thiết bị. Không cần root hay thay ROM.
+**Nét GT Lab 0.15.0** là ứng dụng Camera2 thử nghiệm cho realme GT 8 Pro nội địa (RMX5200). Bản Android và bản mô phỏng web dùng chung 25 công thức màu sRGB. Mọi xử lý ảnh diễn ra trên thiết bị. Không cần root hay thay ROM.
 
-[Rà soát chức năng APK 0.11.0](docs/audit-0.11.md) · [Cách đo chuyển ống kính trên máy](docs/zoom.md)
+[Đối chiếu với camera ColorOS 17](docs/audit-0.15.md) · [Cách đo chuyển ống kính trên máy](docs/zoom.md)
+
+## Bản 0.15.0
+
+[Tải APK 0.15.0](https://raw.githubusercontent.com/trongcheckmateking/CameraGT8Pro/v0.15.0/releases/v0.15.0/NetGT-Lab-0.15.0.apk) · [SHA-256](releases/v0.15.0/NetGT-Lab-0.15.0.sha256) · [Ghi chú phát hành](https://github.com/trongcheckmateking/CameraGT8Pro/releases/tag/v0.15.0)
+
+- Kéo hàng tiêu cự, rê theo vòng hoặc chụm hai ngón. Các bước thay đổi nhỏ hơn gần 1× và 3×. Khi dấu thời gian Camera2 khớp với khung ngắm, ứng dụng nội suy chuyển động ngắn giữa các khung. Bật rung khi đổi cảm biến trong **Cài đặt → Ảnh** nếu máy có hỗ trợ.
+- Trong **Ảnh**, bật chạm để chụp hoặc giữ nút để chụp đến 10 JPEG khi không hẹn giờ. Trong **Chung**, có thêm lưu selfie qua gương, âm thanh chụp, đường cân bằng, giới thiệu và khôi phục mặc định. Xem [cách thử và các giới hạn còn lại](docs/audit-0.15.md).
+- Bản web có `?camera=1&tour=1` để xem chuyển động zoom tự chạy. Chạm hoặc kéo để tự điều khiển. Dùng `?camera=1&settings=photo` để bật chụp liên tiếp và chạm chụp. Trang mô phỏng dùng ảnh mẫu và không truy cập camera.
 
 ## Bản 0.14.0
 

@@ -4,7 +4,7 @@ cd "$(dirname "$0")/.."
 mkdir -p build.tests
 java com.sun.tools.javac.Main -encoding UTF-8 -d build.tests app/src/main/java/vn/netgt/camera/Tone.java tests/ToneTest.java
 java -cp build.tests vn.netgt.camera.ToneTest
-java com.sun.tools.javac.Main -encoding UTF-8 -d build.tests app/src/main/java/vn/netgt/camera/ZoomFlow.java tests/ZoomFlowTest.java
+java com.sun.tools.javac.Main -encoding UTF-8 -d build.tests app/src/main/java/vn/netgt/camera/ZoomFlow.java app/src/main/java/vn/netgt/camera/ZoomFrames.java tests/ZoomFlowTest.java
 java -cp build.tests vn.netgt.camera.ZoomFlowTest
 set -o pipefail
 java com.sun.tools.javac.Main -encoding UTF-8 -d build.tests app/src/main/java/vn/netgt/camera/Engine.java app/src/main/java/vn/netgt/camera/FilmCube.java tests/ColorParity.java
