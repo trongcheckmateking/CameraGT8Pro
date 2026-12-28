@@ -86,12 +86,17 @@ https://images.unsplash.com/photo-1542051841857-5f90071e7989
        <div id="indicators" aria-label="Chọn phong cách"></div>
       </div>
       <div id="shade"></div><div id="lights"></div>
+      <button id="cropInfo" hidden></button>
       <div id="hint" role="status" hidden></div>
       <div id="overlay"><button id="lookTag" hidden></button><button id="full" hidden aria-label="Ngắm toàn màn hình"><svg><use href="#i-full"/></svg></button></div>
       <div id="recording" hidden></div>
       <div id="evbox" hidden><button id="evreset">EV</button><input id="ev" aria-label="Bù sáng" type="range" min="-6" max="6" value="0"><span id="evval">0</span></div>
       <div id="zoomrow"><button id="grpro" hidden><span>Auto</span><span>Pro</span></button>
        <canvas id="zoomDial" hidden role="slider" tabindex="0" aria-label="Vòng zoom"></canvas>
+       <div id="farStops" role="group" aria-label="Mốc zoom nhanh" hidden>
+         <button data-far="1">1×</button><button data-far="20">20×</button>
+         <button data-far="60">60×</button><button data-far="120">120×</button>
+       </div>
        <div id="zoom" role="group" aria-label="Tiêu cự"></div>
        <button id="quickFrame" aria-label="Khung ảnh" aria-haspopup="dialog"><svg><use href="#i-art"/></svg></button>
        <button id="looks" aria-label="Bảng màu" aria-controls="quick" aria-expanded="false"><i></i></button>

@@ -1,8 +1,14 @@
 # CameraGT8Pro
 
-**Nét GT Lab 0.13.0** là ứng dụng Camera2 thử nghiệm cho realme GT 8 Pro nội địa (RMX5200). Bản Android và bản mô phỏng web dùng chung 25 công thức màu sRGB. Mọi xử lý ảnh diễn ra trên thiết bị. Không cần root hay thay ROM.
+**Nét GT Lab 0.14.0** là ứng dụng Camera2 thử nghiệm cho realme GT 8 Pro nội địa (RMX5200). Bản Android và bản mô phỏng web dùng chung 25 công thức màu sRGB. Mọi xử lý ảnh diễn ra trên thiết bị. Không cần root hay thay ROM.
 
 [Rà soát chức năng APK 0.11.0](docs/audit-0.11.md) · [Cách đo chuyển ống kính trên máy](docs/zoom.md)
+
+## Bản 0.14.0
+
+- Mở **Ảnh** trên camera sau. Chạm một mốc hoặc giữ hàng tiêu cự để mở vòng. Chọn nhanh **1×, 20×, 60×, 120×** hoặc kéo liên tục. Trên RMX5200 đã khảo sát, Camera2 cho ứng dụng điều khiển đến 20×. Phần còn lại dùng [cắt giữa ảnh JPEG](docs/zoom.md). Càng zoom xa càng còn ít điểm ảnh.
+- Chạm vào chủ thể rồi vuốt dọc khi dấu lấy nét còn hiện để chỉnh EV nếu camera cho phép. Khi đang hẹn giờ, nhấn lại nút chụp hoặc Quay lại để hủy.
+- Bản web có thể xem lại 12 ảnh chụp thử gần nhất trong bộ nhớ của trang. Chạm ảnh thu nhỏ, vuốt ngang để đổi ảnh, vuốt xuống để đóng. Lưu ảnh cần giữ trước khi tải lại trang.
 
 ## Lấy nét và chụp nhanh trên Android 0.13.0
 
@@ -19,10 +25,10 @@
 
 ## Vòng zoom và chuyển chế độ
 
-![Vòng zoom 0,67× đến 20× trên bản mô phỏng](docs/zoom.png)
+![Vòng zoom trong phạm vi Camera2 ở bản trước](docs/zoom.png)
 
 - Trên Android, chạm một mốc để chuyển dần đến tiêu cự đã chọn. Kéo ngang trên hàng tiêu cự hoặc kéo lên để tăng zoom, kéo xuống để giảm. Giữ khoảng 0,3 giây để mở vòng zoom rồi rê theo cung tròn. Vẫn có thể chụm hai ngón trên khung ngắm. Mục **Cài đặt → Ảnh → Tiêu cự ống kính** mở vòng này khi đang chụp và camera cho phép zoom. Nếu tắt hiệu ứng Android, chạm mốc áp dụng trực tiếp, còn thao tác kéo vẫn bám theo nhịp camera.
-- Hàng tiêu cự lấy giới hạn từ Camera2. Bản mô phỏng dùng dải 0,67× đến 20× của camera sau trên một máy nội địa. Đây là dải zoom được công bố cho ứng dụng, gồm cả phần cắt kỹ thuật số. Tên ống kính trên vòng chỉ hiện khi xác định được từ metadata camera vật lý.
+- Hàng tiêu cự lấy giới hạn từ Camera2. Dải 0,67× đến 20× đã bao gồm zoom kỹ thuật số. Chỉ chế độ Ảnh thường trên camera sau đủ điều kiện mới có phần mở rộng đến 120×. Tên ống kính trên vòng chỉ hiện khi xác định được từ metadata camera vật lý.
 - **Giữ sáng** có biểu tượng mặt trời. Tính năng này tự giảm EV khi vùng sáng có nguy cơ cháy. Mục này xuất hiện nếu ROM thiếu chế độ HDR và hỗ trợ bù sáng. Nét GT chỉ đưa chế độ ROM vào menu khi tìm được cặp kích thước xem trước và JPEG tương thích. Mục **Độ phân giải** chỉ xuất hiện nếu có mức JPEG thường lớn hơn.
 - Khi bộ nhớ cho phép, ứng dụng có thể xử lý tối đa hai tệp JPEG nối tiếp trong nền. Vòng nhỏ trên nút thư viện báo đang lưu. RAW, tệp lớn và chế độ ROM vẫn dùng đường lưu riêng. Chờ thông báo lưu xong trước khi buộc dừng ứng dụng.
 - [Cách kiểm tra nhịp khung ngắm và ống kính](docs/zoom.md). [Giao diện và tài liệu đối chiếu từ bản 0.9.0](docs/coloros.md).
@@ -128,7 +134,7 @@ node tools/build.mjs --lut
 bash tests/run.sh
 ```
 
-Mở `dist/index.html` để thử ảnh mẫu hoặc chọn ảnh cục bộ. Mặc định bản mô phỏng mở màn hình Ảnh. Dùng `?camera=1&dial=1` để hiện vòng zoom. Dùng `?camera=1&menu=1` để thử menu sáu chấm hoặc `?camera=1&settings=photo` để mở cài đặt ảnh. Thêm `?camera=1&palette=1&look=C05` để mở Ngọc trai hoặc `?camera=1&palette=1&soft=1` để thử dải ánh sáng. Tham số `camera=1` ẩn thanh đầu trang trên điện thoại dọc. Dùng `?mode=photo&palette=1&engine=3&look=V03` để thử vivo ZEISS. Có thể mở riêng `?mode=xpan` hoặc `?mode=gr`. Bấm chụp rồi mở ảnh thu nhỏ để kiểm tra khung và lưu JPEG mô phỏng. Bản dựng nhúng toàn bộ ảnh và font. Có thể phục vụ bằng `python3 -m http.server 3000 --directory dist`. Tùy chọn `--lut` xuất các tệp Adobe Cube 33³ vào `dist/lut`. Dùng với ảnh sRGB đã hoàn tất chuyển đổi màu. Không áp trực tiếp lên RAW, Log hay HDR.
+Mở `dist/index.html` để thử ảnh mẫu hoặc chọn ảnh cục bộ. Mặc định bản mô phỏng mở màn hình Ảnh. Dùng `?camera=1&dial=1` để hiện vòng zoom. Mở `?tele=1` để dùng ảnh phố đêm giả lập đầu vào ở 20×. Chọn 120× để xem vùng giữa được cắt 6 lần theo mỗi chiều. Từ 20× trở lên có thể chạm nhãn đầu vào để đổi giữa hai cách mô phỏng. Dùng `?camera=1&menu=1` để thử menu sáu chấm hoặc `?camera=1&settings=photo` để mở cài đặt ảnh. Thêm `?camera=1&palette=1&look=C05` để mở Ngọc trai hoặc `?camera=1&palette=1&soft=1` để thử dải ánh sáng. Tham số `camera=1` ẩn thanh đầu trang trên điện thoại dọc. Dùng `?mode=photo&palette=1&engine=3&look=V03` để thử vivo ZEISS. Có thể mở riêng `?mode=xpan` hoặc `?mode=gr`. Bấm chụp rồi mở ảnh thu nhỏ để kiểm tra khung và lưu JPEG mô phỏng. Bản dựng nhúng toàn bộ ảnh và font. Có thể phục vụ bằng `python3 -m http.server 3000 --directory dist`. Tùy chọn `--lut` xuất các tệp Adobe Cube 33³ vào `dist/lut`. Dùng với ảnh sRGB đã hoàn tất chuyển đổi màu. Không áp trực tiếp lên RAW, Log hay HDR.
 
 Để chạy kiểm thử giao diện tùy chọn, cài Playwright cho Python cùng Chromium rồi chạy `python3 tests/preview.py` sau bước dựng web. Kiểm thử dùng máy chủ tạm chỉ lắng nghe trên localhost.
 
@@ -151,3 +157,7 @@ Mở `dist/index.html` để thử ảnh mẫu hoặc chọn ảnh cục bộ. M
 | `web/`, `tools/build.mjs` | Giao diện mô phỏng, công thức web và xuất LUT |
 
 Đọc [ghi chú kỹ thuật, nguồn tham khảo và cách hiệu chuẩn](docs/engineering.md) trước khi cập nhật công thức hoặc nâng phiên bản SDK.
+
+## Phát hành và xem thử
+
+Với mỗi phiên bản, kiểm tra chữ ký, mã phiên bản APK, các bài thử Android và giao diện web. Đẩy mã nguồn lên GitHub, đính kèm APK đã ký cùng tệp SHA-256 vào [GitHub Releases](https://github.com/trongcheckmateking/CameraGT8Pro/releases) theo thẻ `vX.Y.Z`. Tải lại APK để đối chiếu mã băm. Sau đó phục vụ bản web cùng phiên bản, kiểm tra trên màn hình điện thoại và máy tính, rồi gửi đường dẫn xem thử trước liên kết tải. Không đưa khóa ký hay báo cáo riêng của thiết bị vào gói phát hành.

@@ -241,7 +241,7 @@ final class FrameDialog {
             0,
             0,
             f,
-            a.zoom,
+            a.viewZoom(),
             0);
     FilmPrint print = new FilmPrint(source, 1, sample, look, android.os.Build.MODEL);
     preview.show(print);

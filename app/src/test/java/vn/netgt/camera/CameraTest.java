@@ -304,7 +304,57 @@ public class CameraTest {
     assertTrue(
         new android.media.ExifInterface(new ByteArrayInputStream(engineBytes))
             .getAttribute("Software")
-            .contains("0.13.0 H"));
+            .contains("0.14.0 H"));
+    Shot digital =
+        new Shot(
+            Optics.Lens.TELE,
+            Optics.Light.OFF,
+            false,
+            false,
+            false,
+            true,
+            50,
+            500000L,
+            a.printStyle.paper(0),
+            120,
+            65);
+    Clarity.Saved cropped = Clarity.save(a, jpeg, false, false, false, null, digital, Engine.GT, 6);
+    assertTrue(cropped.status, cropped.file.filename.endsWith("_Z1200.jpg"));
+    byte[] cropData = results.get(cropped.file.uri).toByteArray();
+    Bitmap center = BitmapFactory.decodeByteArray(cropData, 0, cropData.length);
+    assertEquals(213, center.getWidth());
+    assertEquals(160, center.getHeight());
+    assertEquals(116, Color.red(center.getPixel(20, 80)), 3);
+    assertEquals(172, Color.red(center.getPixel(190, 80)), 3);
+    assertEquals(
+        6,
+        new android.media.ExifInterface(new ByteArrayInputStream(cropData))
+            .getAttributeInt("Orientation", 0));
+    Bitmap quickCrop = CameraRoll.decodeDraft(jpeg, false, false, 6);
+    assertEquals(120, quickCrop.getWidth());
+    assertEquals(160, quickCrop.getHeight());
+    Shot zoomStyled =
+        new Shot(
+            Optics.Lens.TELE,
+            Optics.Light.DAY,
+            false,
+            true,
+            false,
+            true,
+            260,
+            500000L,
+            a.printStyle.paper(0),
+            60,
+            65,
+            true,
+            true,
+            false);
+    Clarity.Saved sq = Clarity.save(a, jpeg, true, false, false, grade, zoomStyled, Engine.V, 3);
+    assertTrue(sq.status, sq.file.filename.contains("_SQ_"));
+    byte[] sqBytes = results.get(sq.file.uri).toByteArray();
+    Bitmap sqBitmap = BitmapFactory.decodeByteArray(sqBytes, 0, sqBytes.length);
+    assertEquals(sqBitmap.getWidth(), sqBitmap.getHeight());
+    assertEquals(320, sqBitmap.getHeight());
     MediaFiles report = MediaFiles.save(a, "json", out -> out.write("{}".getBytes()));
     assertEquals("{}", results.get(report.uri).toString());
     int n = results.size();
@@ -2381,6 +2431,144 @@ public class CameraTest {
     assertTrue(a.zslDisabled);
     assertEquals(1, session.rejected);
     assertEquals(1, session.accepted);
+    a.closeDevice();
+  }
+
+  @Test
+  public void zoomExtensionStaysInHardwareBounds() throws Exception {
+    afSetup();
+    a.zoomRow.openDial();
+    render("digital14");
+    ZoomRail.Dial dial = a.zoomRow.dial;
+    float x = dial.xFor(3);
+    touch(dial, 0, x, a.dp(20));
+    touch(dial, 1, x, a.dp(20));
+    assertEquals(120f, a.zoomRow.target(), .001f);
+    a.zoomRow.flush();
+    assertEquals(20f, a.zoom, .001f);
+    assertEquals(6f, a.cropFactor, .001f);
+    assertEquals(120f, a.viewZoom(), .001f);
+    assertEquals(20f, (float) a.previewRequest().get(CaptureRequest.CONTROL_ZOOM_RATIO), .001f);
+    String summary = a.zoomFlow.summary();
+    a.setZoom(60);
+    assertEquals(summary, a.zoomFlow.summary());
+    a.setZoom(999);
+    assertEquals(120f, a.viewZoom(), .01f);
+    a.physicalId = "4";
+    a.focus(0, 0);
+    assertNotNull(a.point);
+    Rect box = a.point[0].getRect();
+    assertEquals(1667, box.centerX(), 3);
+    assertEquals(1750, box.centerY(), 3);
+    a.setZoom(1);
+    assertEquals(1f, a.cropFactor, 0);
+    assertTrue(a.texture.getTransform(new Matrix()).isIdentity());
+    a.setZoom(120);
+    a.selectMode(MainActivity.VIDEO);
+    assertEquals(1f, a.cropFactor, 0);
+    assertEquals(20f, a.zoomMax(), 0);
+    a.closeDevice();
+  }
+
+  @Test
+  public void zoomExtensionClearsForFullSizeJpeg() throws Exception {
+    afSetup();
+    a.setZoom(120);
+    assertEquals(6f, a.cropFactor, 0);
+    a.highRes = true;
+    a.configure();
+    ShadowLooper.idleMainLooper();
+    assertEquals(1f, a.cropFactor, 0);
+    assertEquals(20f, a.viewZoom(), 0);
+    assertTrue(a.texture.getTransform(new Matrix()).isIdentity());
+    a.closeDevice();
+  }
+
+  @Test
+  public void zoomExtensionLocksAtShutter() throws Exception {
+    setupCamera();
+    a.zoomRow.input(120);
+    a.shoot();
+    assertTrue(a.waiting);
+    assertEquals(120f, a.request.zoom, .01f);
+    assertEquals(6f, a.request.cropFactor, .001f);
+    assertEquals(20f, a.request.cameraZoom, .001f);
+    a.setZoom(3);
+    assertEquals(120f, a.viewZoom(), .01f);
+    a.closeDevice();
+  }
+
+  @Test
+  public void zoomExtensionBoundsAndGuards() throws Exception {
+    profile();
+    Rect c = PhotoZoom.center(4096, 3072, 6);
+    assertEquals(683, c.width());
+    assertEquals(512, c.height());
+    assertEquals(2048, c.exactCenterX(), .5);
+    assertEquals(1536, c.exactCenterY(), .5);
+    assertEquals(10f, PhotoZoom.limit(10, true), 0);
+    assertEquals(20f, PhotoZoom.limit(20, false), 0);
+    for (int mode :
+        new int[] {
+          MainActivity.NIGHT,
+          MainActivity.GR,
+          MainActivity.XPAN,
+          MainActivity.PRO,
+          MainActivity.PEOPLE,
+          MainActivity.VIDEO
+        }) {
+      a.mode = mode;
+      assertEquals(20f, a.zoomMax(), 0);
+    }
+    a.mode = MainActivity.PHOTO;
+    a.highRes = true;
+    assertEquals(20f, a.zoomMax(), 0);
+    a.highRes = false;
+    a.cc = ShadowCameraCharacteristics.newCameraCharacteristics();
+    ShadowCameraCharacteristics cfront = org.robolectric.shadow.api.Shadow.extract(a.cc);
+    cfront.set(LENS_FACING, LENS_FACING_FRONT);
+    assertEquals(20f, a.zoomMax(), 0);
+  }
+
+  @Test
+  public void timerCancelKeepsPreviousAndNeverFires() throws Exception {
+    setupCamera();
+    a.timerSeconds = 2;
+    CameraRoll.Item prior = a.roll.latest();
+    a.shoot();
+    assertTrue(a.countingDown);
+    assertNotSame(prior, a.roll.latest());
+    a.shutter.performClick();
+    assertFalse(a.countingDown);
+    assertFalse(a.busy);
+    assertSame(prior, a.roll.latest());
+    a.shoot();
+    a.onBackPressed();
+    ShadowLooper.idleMainLooper(2600, java.util.concurrent.TimeUnit.MILLISECONDS);
+    assertFalse(a.waiting);
+    assertFalse(a.busy);
+    assertSame(prior, a.roll.latest());
+    a.timerSeconds = 0;
+    a.shoot();
+    assertTrue(a.waiting);
+    assertFalse(a.cancelTimer());
+    a.closeDevice();
+  }
+
+  @Test
+  public void focusVerticalEvGesture() throws Exception {
+    afSetup();
+    a.focus(220, 360);
+    int token = a.focusSerial;
+    touch(a.texture, 0, 220, 360);
+    touch(a.texture, 2, 222, 360 - a.dp(56));
+    touch(a.texture, 1, 222, 360 - a.dp(56));
+    assertEquals(2, a.ev);
+    assertEquals(token, a.focusSerial);
+    assertEquals(MainActivity.PHOTO, a.mode);
+    assertEquals(
+        Integer.valueOf(2),
+        a.previewRequest().get(CaptureRequest.CONTROL_AE_EXPOSURE_COMPENSATION));
     a.closeDevice();
   }
 }

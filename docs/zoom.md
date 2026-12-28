@@ -1,5 +1,21 @@
 # Kiểm tra trên realme GT 8 Pro
 
+## Zoom ảnh đến 120× từ bản 0.14.0
+
+[Thông số GT 8 Pro của realme Trung Quốc](https://www.realme.com/cn/realme-gt-8-pro/specs) ghi tele quang học 3×, zoom số tối đa 120× khi chụp ảnh và 30× khi quay video bằng ứng dụng của hãng. Camera2 trên máy đã khảo sát cho ứng dụng bên thứ ba gửi lệnh tối đa 20×. ROM tự chọn cảm biến, kể cả khi đang yêu cầu zoom lớn.
+
+Trong **Ảnh** trên camera sau, chạm hàng tiêu cự rồi bấm mốc trên vòng zoom. Khi giới hạn Camera2 từ 20× trở lên, Nét GT mở rộng góc cắt cho JPEG thường đến 120×. Chế độ JPEG lớn nhất, camera trước, video, RAW, các chế độ khác và tiện ích ROM giữ giới hạn riêng.
+
+| Mức hiển thị | Lệnh Camera2 trên máy khảo sát | Cắt thêm mỗi chiều | Kích thước trước khi xoay từ JPEG 4096 × 3072 |
+| --- | --- | --- | --- |
+| 20× | 20× | 1× | 4096 × 3072 |
+| 60× | 20× | 3× | 1365 × 1024 |
+| 120× | 20× | 6× | 683 × 512 |
+
+Ứng dụng phóng vùng giữa khung ngắm, quy đổi ngược tọa độ chạm rồi lưu đúng vùng JPEG ở độ phân giải còn lại. Ảnh vuông cắt tiếp cạnh dài. Khung trang trí có thể thêm viền. Thuật toán này không phục hồi các chi tiết nằm ngoài dữ liệu JPEG. Chất lượng ảnh xa và độ ổn định cần kiểm chứng trên thiết bị thật.
+
+Khi bật lưu thêm ảnh gốc, tệp `_GOC` giữ toàn bộ JPEG từ Camera2, tệp có đuôi `_Z1200` là bản cắt 120×. Khi thiếu bộ nhớ hoặc không đọc được vùng ảnh, ứng dụng cố lưu JPEG gốc và thông báo chưa cắt zoom. Trong `captureTiming`, `zoom` là mức hiển thị, `cameraZoom` là mức yêu cầu Camera2, `cropFactor` là hệ số cắt thêm. Chuyển từ 60× tới 120× trên máy này không phát sinh lần đổi ống kính.
+
 ## Những gì Camera2 cho phép
 
 Bản 0.11.0 đọc giới hạn của từng camera khi mở. Bảng dưới đây tóm tắt các thông số phần cứng trên một RMX5200 nội địa chạy Android 17. Mã số camera có thể thay đổi theo firmware. APK không ép chọn theo các mã này.

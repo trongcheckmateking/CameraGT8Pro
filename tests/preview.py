@@ -268,6 +268,24 @@ def check(browser, url):
     assert .67<=cam.evaluate("zoom")<1.3
     cam.tap('[data-z="1"]')
     assert cam.evaluate("zoom===1")
+    for stop in (20,60,120):
+        cam.tap(f'[data-far="{stop}"]')
+        assert cam.evaluate("zoom") == stop
+    assert cam.evaluate("!$('cropInfo').hidden && !teleSample")
+    cam.tap("#cropInfo")
+    assert cam.evaluate("teleSample && zoomScale()===6")
+    cam.tap("#shutter")
+    assert cam.evaluate("saved.desc.includes('120×') && saved.img.startsWith('data:image/jpeg;')")
+    cam.tap('[data-z="1"]')
+    cam.tap("#shutter")
+    cam.tap("#album")
+    assert cam.locator("#recentStrip button").count()==2
+    cam.tap("#recentStrip button:first-child")
+    assert cam.evaluate("reviewAt===0 && $('reviewImage').src===captures[0].img")
+    swipe_left(cam, "#reviewImage", 98)
+    assert cam.evaluate("reviewAt===1")
+    cam.tap('#shutpop')
+    assert cam.evaluate("zoom===1 && !teleSample && $('cropInfo').hidden")
     cam.tap("#compose")
     assert cam.evaluate("grid && guideTimer && !$('composition').hidden && $('scanText').textContent.includes('%')")
     cam.locator("#composition.result").wait_for(state="visible", timeout=4000)

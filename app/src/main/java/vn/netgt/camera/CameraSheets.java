@@ -471,7 +471,7 @@ final class CameraSheets {
         pick(
             g,
             "Tiêu cự ống kính",
-            a.ratio(a.zoom),
+            a.ratio(a.viewZoom()),
             () -> {
               close();
               a.zoomRow.openDial();

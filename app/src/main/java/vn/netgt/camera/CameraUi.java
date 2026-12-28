@@ -63,6 +63,8 @@ final class CameraUi {
   TextView exposureButton;
   boolean expanded;
   private float initialX, initialY, press;
+  private int startEv;
+  private boolean dragEv;
 
   CameraUi(MainActivity a) {
     this.a = a;
@@ -461,11 +463,28 @@ final class CameraUi {
           scale.onTouchEvent(e);
           if (e.getActionMasked() == MotionEvent.ACTION_DOWN) {
             a.focusTap = true;
+            dragEv = false;
+            startEv = a.ev;
             initialX = e.getX();
             initialY = e.getY();
           }
           if (e.getPointerCount() > 1) a.focusTap = false;
-          if (e.getActionMasked() == MotionEvent.ACTION_UP && a.focusTap) {
+          if (a.focusTap
+              && !quick.open
+              && a.point != null
+              && !a.blocked()
+              && a.canEv()
+              && e.getActionMasked() == MotionEvent.ACTION_MOVE) {
+            float dx = e.getX() - initialX, dy = e.getY() - initialY;
+            if (!dragEv && Math.abs(dy) > a.dp(15) && Math.abs(dy) > 1.6f * Math.abs(dx))
+              dragEv = true;
+            if (dragEv) {
+              int next = a.evRange().clamp(startEv - Math.round(dy / a.dp(28)));
+              if (next != a.ev) a.setEv(next);
+              return true;
+            }
+          }
+          if (e.getActionMasked() == MotionEvent.ACTION_UP && a.focusTap && !dragEv) {
             float dx = e.getX() - initialX, dy = e.getY() - initialY;
             if (a.mode != XPAN && Math.abs(dx) > a.dp(50) && Math.abs(dx) > Math.abs(dy)) {
               if (quick.open) {

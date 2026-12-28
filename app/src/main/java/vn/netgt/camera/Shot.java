@@ -123,7 +123,7 @@ final class Shot {
   static final class Request {
     final CompletableFuture<TotalCaptureResult> result = new CompletableFuture<>();
     final CameraCharacteristics main;
-    final float zoom;
+    final float zoom, cropFactor, cameraZoom;
     final Engine engine;
     final Look look;
     final Map<String, CameraCharacteristics> modules;
@@ -136,7 +136,9 @@ final class Shot {
       engine = a.engine;
       look = a.applied();
       main = a.cc;
-      zoom = a.zoom;
+      zoom = a.viewZoom();
+      cameraZoom = a.zoom;
+      cropFactor = a.cropFactor;
       previous = a.lastStats;
       modules = new HashMap<>(a.modules);
       smart = a.automaticEdit;
@@ -163,7 +165,7 @@ final class Shot {
       if (r == null && previous != null) {
         try {
           Float z = previous.get(CaptureResult.CONTROL_ZOOM_RATIO);
-          if (z != null && Math.abs(z - zoom) < .03f) r = previous;
+          if (z != null && Math.abs(z - cameraZoom) < .03f) r = previous;
         } catch (RuntimeException ignored) {
         }
       }

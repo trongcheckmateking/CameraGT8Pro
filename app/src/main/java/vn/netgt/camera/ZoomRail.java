@@ -58,20 +58,21 @@ final class ZoomRail extends LinearLayout {
     float mm = a.mode == MainActivity.GR ? a.equivalent() : 0;
     if (mm <= 0 || !a.zoomRange.contains(28f / mm) || !a.zoomRange.contains(40f / mm)) mm = 0;
     int width = getResources().getConfiguration().screenWidthDp;
-    if (width != widthDp
-        || low != a.zoomRange.getLower()
-        || high != a.zoomRange.getUpper()
-        || grMm != mm) {
+    if (width != widthDp || low != a.zoomRange.getLower() || high != a.zoomMax() || grMm != mm) {
       cancel();
       widthDp = width;
       low = a.zoomRange.getLower();
-      high = a.zoomRange.getUpper();
+      high = a.zoomMax();
       grMm = mm;
       build();
     }
     if (!allowed() || a.layout.quick.open) cancel();
     setVisibility(a.layout.quick.open ? INVISIBLE : VISIBLE);
-    update(a.zoom);
+    dial.setContentDescription(
+        high >= 120 && a.mode == MainActivity.PHOTO
+            ? "Zoom ảnh đến 120× · Có các mốc 1, 20, 60 và 120×"
+            : "Kéo theo cung để đổi mức zoom");
+    update(a.viewZoom());
   }
 
   private void build() {
@@ -106,7 +107,7 @@ final class ZoomRail extends LinearLayout {
             else glide(z);
             if (allowed()) {
               reveal();
-              later(850);
+              later(high >= 120 && a.mode == MainActivity.PHOTO ? 2400 : 850);
             }
           });
       t.setOnLongClickListener(
@@ -144,7 +145,10 @@ final class ZoomRail extends LinearLayout {
         item.setBackground(picked ? a.bg(0xa8101010, 21) : null);
       }
       float f = picked ? z : stops.get(i);
-      String text = grMm > 0 ? "≈" + Math.round(f * grMm) + " mm" : a.ratio(f);
+      String text =
+          grMm > 0
+              ? "≈" + Math.round(f * grMm) + " mm"
+              : f >= 20 ? Math.round(f) + "×" : a.ratio(f);
       if (!picked && grMm == 0) text = text.replace("×", "");
       if (!text.contentEquals(item.getText())) item.setText(text);
       if (picked && grMm == 0 && Math.abs(z - stops.get(i)) > .005f)
@@ -183,7 +187,7 @@ final class ZoomRail extends LinearLayout {
   }
 
   float target() {
-    return queued ? pending : a.zoom;
+    return queued ? pending : a.viewZoom();
   }
 
   boolean moving() {
@@ -203,14 +207,14 @@ final class ZoomRail extends LinearLayout {
   void scaleBy(float factor) {
     if (!allowed() || !Float.isFinite(factor) || factor <= 0 || factor == 1f) return;
     float base = target();
-    if ((base - a.zoom) * (factor - 1f) < 0) base = a.zoom;
+    if ((base - a.viewZoom()) * (factor - 1f) < 0) base = a.viewZoom();
     input(base * factor);
   }
 
   void input(float z) {
     if (!allowed() || !Float.isFinite(z)) return;
     reveal();
-    pending = a.zoomRange.clamp(z);
+    pending = Math.max(a.zoomRange.getLower(), Math.min(z, a.zoomMax()));
     queued = true;
     dial.invalidate();
     schedule();
@@ -241,9 +245,9 @@ final class ZoomRail extends LinearLayout {
 
   void step(long now) {
     if (queued && allowed() && a.zoomFlow.ready(now)) {
-      float next = a.zoomFlow.next(a.zoom, pending, now);
+      float next = a.zoomFlow.next(a.viewZoom(), pending, now);
       if (next == pending) queued = false;
-      if (!queued && Math.abs(a.zoom - next) < .0001f) update(a.zoom);
+      if (!queued && Math.abs(a.viewZoom() - next) < .0001f) update(a.viewZoom());
       a.setZoom(next);
     }
   }
@@ -255,7 +259,7 @@ final class ZoomRail extends LinearLayout {
     if (!queued) return;
     queued = false;
     if (allowed()) a.setZoom(pending);
-    update(a.zoom);
+    update(a.viewZoom());
   }
 
   void finish() {
@@ -276,7 +280,7 @@ final class ZoomRail extends LinearLayout {
     a.zoomFlow.resetMotion();
     dial.lensName = null;
     hideDial();
-    if (repaint) update(a.zoom);
+    if (repaint) update(a.viewZoom());
   }
 
   @Override
@@ -331,6 +335,7 @@ final class ZoomRail extends LinearLayout {
       if (action == MotionEvent.ACTION_UP) {
         boolean click = !tracking && !arc;
         finish();
+        if (arc && !tracking && !moved) dial.jump(startX, startY);
         if (click)
           for (int i = 0; i < getChildCount(); i++) {
             View v = getChildAt(i);
@@ -361,6 +366,26 @@ final class ZoomRail extends LinearLayout {
       return gesture(e, true);
     }
 
+    final int[] shortcuts = {1, 20, 60, 120};
+
+    float xFor(int index) {
+      float center = getWidth() * .5f;
+      float cell = (center - 48 * density) / 2;
+      return index < 2 ? cell * (index + .5f) : getWidth() - cell * (3.5f - index);
+    }
+
+    void jump(float x, float y) {
+      if (high < 120 || a.mode != MainActivity.PHOTO || y > 42 * density) return;
+      for (int i = 0; i < shortcuts.length; i++) {
+        if (Math.abs(x - xFor(i))
+            <= Math.min(32 * density, (getWidth() * .5f - 48 * density) / 4)) {
+          glide(shortcuts[i]);
+          later(2300);
+          return;
+        }
+      }
+    }
+
     float radius() {
       return getWidth() * .72f;
     }
@@ -375,7 +400,7 @@ final class ZoomRail extends LinearLayout {
 
     @Override
     protected void onDraw(Canvas c) {
-      float z = a.zoom, d = density, r = radius(), cx = getWidth() / 2f, cy = centerY();
+      float z = a.viewZoom(), d = density, r = radius(), cx = getWidth() / 2f, cy = centerY();
       pen.setColor(0xdd101113);
       pen.setStyle(Paint.Style.FILL);
       c.drawCircle(cx, cy, r, pen);
@@ -387,17 +412,30 @@ final class ZoomRail extends LinearLayout {
       pen.setColor(LIME);
       pen.setTypeface(Typeface.DEFAULT_BOLD);
       c.drawText(grMm > 0 ? "≈" + Math.round(z * grMm) + " mm" : a.ratio(z), cx, 27 * d, pen);
-      if (lensName != null && !queued) {
+      if (high >= 120 && a.mode == MainActivity.PHOTO) {
+        pen.setTextSize(12 * d);
+        for (int i = 0; i < shortcuts.length; i++) {
+          float x = xFor(i);
+          float half = Math.min(26 * d, (cx - 48 * d) / 4 - 2 * d);
+          badge.set(x - half, 5 * d, x + half, 37 * d);
+          pen.setColor(0xd91e1e21);
+          c.drawRoundRect(badge, 16 * d, 16 * d, pen);
+          pen.setColor(Math.abs(z - shortcuts[i]) < .02f ? LIME : INK);
+          c.drawText(shortcuts[i] + "×", x, 25 * d, pen);
+        }
+      }
+      if (a.cropFactor > 1 || lensName != null && !queued) {
         pen.setTypeface(Typeface.DEFAULT);
         pen.setTextSize(12 * d);
         pen.setColor(0xffdedede);
-        c.drawText(lensName, cx, 110 * d, pen);
+        c.drawText(
+            a.cropFactor > 1 ? "Zoom số · Cắt từ " + a.ratio(a.zoom) : lensName, cx, 110 * d, pen);
       }
       pen.setStrokeCap(Paint.Cap.ROUND);
       pen.setStrokeWidth(d);
       if (android.animation.ValueAnimator.areAnimatorsEnabled())
         z = a.zoomFlow.dialRatio(z, SystemClock.uptimeMillis());
-      if (z != a.zoom) postInvalidateOnAnimation();
+      if (z != a.viewZoom()) postInvalidateOnAnimation();
       double step = 94 * d / r / Math.log(2);
       double tickAngle = 94 * d / (12 * r);
       double centerTick = Math.log(z) * 12 / Math.log(2);
@@ -423,7 +461,8 @@ final class ZoomRail extends LinearLayout {
         double angle = Math.log(f / z) * step;
         if (Math.abs(angle) > .82) continue;
         float x = cx + (r - 31 * d) * (float) Math.sin(angle);
-        if (x - last < 30 * d) continue;
+        if (x - last < 30 * d && f != high) continue;
+        if (f < high && f > high * .8f) continue;
         pen.setColor(0xfffafafa);
         c.drawText(
             a.ratio(f).replace("×", ""),

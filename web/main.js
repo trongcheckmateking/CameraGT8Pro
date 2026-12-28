@@ -39,6 +39,7 @@ let s = init(),
   sc = 0,
   front = false,
   zoom = 1,
+  teleSample = false,
   ex = 0,
   cn = false,
   grid = false,
@@ -58,6 +59,7 @@ let s = init(),
   tick = 0,
   count = 0,
   saved = null,
+  captures = [],
   hold = false,
   user = "",
   source = null,
@@ -441,10 +443,34 @@ function transform() {
 // Simulate the reported Camera2 range on a local image. No webcam is opened.
 const rearMin = 0.67,
   grBase = 21.13;
+function maxZoom() {
+  return front ? 10 : mode === "photo" ? 120 : 20;
+}
+// The normal demo input represents the wide field. In the optional tele demo
+// the same source represents a 20x JPEG so the user can inspect the extra crop.
 function zoomScale() {
+  if (teleSample && maxZoom() === 120 && zoom >= 20) return zoom / 20;
   return mode === "gr" ? zoom / 14 : front ? zoom : zoom / rearMin;
 }
+listen("cropInfo", () => {
+  teleSample = !teleSample;
+  zoomDraw();
+  showDial(2600);
+});
 function zoomDraw() {
+  show($("farStops"), maxZoom() === 120);
+  const far = maxZoom() === 120 && zoom >= 20;
+  if (!far) teleSample = false;
+  const hint = $("cropInfo");
+  show(hint, far);
+  if (far) {
+    active(hint, teleSample);
+    hint.textContent = teleSample
+      ? "Ảnh mẫu 20× · Cắt " + +(zoom / 20).toFixed(2) + "×  ⇄"
+      : "Ảnh mẫu 0,67× · Thử mẫu 20×  ⇄";
+    hint.title = teleSample ? "Dùng ảnh này làm mẫu 0,67×" : "Dùng ảnh này làm mẫu 20×";
+  }
+  for (const b of all("#farStops button")) active(b, Number(b.dataset.far) === zoom);
   const gr = mode === "gr",
     steps = gr ? [28, 40] : front ? [1, 2, 3, 6] : [rearMin, 1, 2, 3, 6];
   const wrap = $("zoom");
@@ -460,7 +486,7 @@ function zoomDraw() {
         () => {
           if (gr) grTap(n, alt);
           else setZ(n);
-          if (!video || !options9.lock) showDial(950);
+          if (!video || !options9.lock) showDial(maxZoom() === 120 ? 2400 : 950);
         },
         { "data-z": n },
       );
@@ -477,7 +503,7 @@ function zoomDraw() {
       value = picked ? zoom : n;
     const display = gr
       ? "<span>" + value + '<small class="mm">mm</small></span>'
-      : value + (picked ? "×" : "");
+      : (value >= 20 ? Math.round(value) : value) + (picked ? "×" : "");
     if (b.dataset.display !== display) {
       b.dataset.display = display;
       b.innerHTML = display;
@@ -502,10 +528,11 @@ function setZ(n) {
   if ((video && options9.lock) || !Number.isFinite(n)) return;
   stopSuggestion();
   const prevLevel = correctionLevel();
+  reticle?.cancel();
   zoom =
     mode === "gr"
       ? clamp(Math.round(n), 14, Math.round(20 * grBase))
-      : clamp(Math.round(n * (n < 1 ? 100 : 10)) / (n < 1 ? 100 : 10), front ? 1 : rearMin, front ? 10 : 20);
+      : clamp(Math.round(n * (n < 1 ? 100 : 10)) / (n < 1 ? 100 : 10), front ? 1 : rearMin, maxZoom());
   zoomDraw();
   if (prevLevel !== correctionLevel()) {
     swatches();
@@ -514,6 +541,14 @@ function setZ(n) {
 }
 let dialTimer = 0;
 const dial = $("zoomDial");
+for (const b of all("#farStops button")) {
+  b.onpointerdown = () => clearTimeout(dialTimer);
+  b.onclick = () => {
+    if (maxZoom() !== 120) return;
+    setZ(Number(b.dataset.far));
+    showDial(2600);
+  };
+}
 function hideDial() {
   clearTimeout(dialTimer);
   dial.hidden = true;
@@ -547,7 +582,7 @@ function drawDial() {
     cy = r + 49;
   const z = mode === "gr" ? zoom / grBase : zoom;
   const low = front ? 1 : rearMin,
-    high = front ? 10 : 20;
+    high = maxZoom();
   ctx.setTransform(2, 0, 0, 2, 0, 0);
   ctx.clearRect(0, 0, w, 118);
   ctx.fillStyle = "#101113dd";
@@ -563,7 +598,7 @@ function drawDial() {
   ctx.textAlign = "center";
   ctx.fillText(mode === "gr" ? "≈" + zoom + " mm" : zoom + "×", cx, 27);
   ctx.lineWidth = 1;
-  for (let k = -12; k < 55; k++) {
+  for (let k = -12; k <= Math.ceil(Math.log2(high) * 12); k++) {
     const f = 2 ** (k / 12),
       angle = (Math.log2(f / z) * 94) / r;
     if (f < low || f > high || Math.abs(angle) > 0.9) continue;
@@ -578,7 +613,7 @@ function drawDial() {
   }
   ctx.font = "12px sans-serif";
   ctx.fillStyle = "white";
-  for (const f of [rearMin, 1, 2, 3, 4, 6, 10, 15, 20]) {
+  for (const f of [rearMin, 1, 2, 3, 4, 6, 10, 15, 20, 30, 60, 90, 120]) {
     const a = (Math.log2(f / z) * 94) / r;
     if (f < low || f > high || Math.abs(a) > 0.82) continue;
     ctx.fillText(f, cx + (r - 31) * Math.sin(a), cy - (r - 31) * Math.cos(a) + 4);
@@ -883,6 +918,7 @@ function pop(t) {
 }
 function close() {
   show($("popup"), false);
+  $("popup").classList.remove("review");
 }
 function line(title, value, fn) {
   const b = button($("content"), title, fn);
@@ -1004,6 +1040,8 @@ function cropScene() {
 }
 function capture(sec) {
   if (!source) return;
+  reticle?.cancel();
+  hideDial();
   const img = matte(cropScene()).toDataURL("image/jpeg", 0.97),
     desc =
       modeName() +
@@ -1014,8 +1052,11 @@ function capture(sec) {
       (s.light ? " · " + lights[s.light][0] : "") +
       " · " +
       (mode === "gr" ? zoom + " mm" : zoom + "×") +
+      (teleSample ? " · Mẫu 20×" : "") +
       (sec ? " · " + sec : "");
   saved = { img, desc, frame: mode === "video" };
+  captures.push(saved);
+  if (captures.length > 12) captures.shift();
   $("thumb").src = img;
   if (mode === "xpan")
     animate(
@@ -1072,19 +1113,60 @@ function shoot() {
   }, 1000);
   render();
 }
+let reviewAt = 0;
+function browseCapture(index) {
+  const item=captures[index];
+  if (!item) return;
+  const direction = Math.sign(index - reviewAt);
+  reviewAt = index;
+  pop((item.frame ? "Khung hình" : "Ảnh chụp thử") + "  ·  " + (index+1) + "/" + captures.length);
+  $("popup").classList.add("review");
+  const img = new Image();
+  img.src = item.img;
+  img.alt = item.desc;
+  img.draggable=false;
+  img.id="reviewImage";
+  const box=$("content");
+  box.append(img);
+  if (direction) animate(img, [
+    { transform: "translateX(" + direction * 42 + "%)", opacity: .45 },
+    { transform: "none", opacity: 1 },
+  ], 200);
+  let start=null;
+  img.onpointerdown=e=>{
+    img.setPointerCapture(e.pointerId);
+    start=[e.clientX,e.clientY];
+  };
+  img.onpointerup=e=>{
+    if(!start)return;
+    const dx=e.clientX-start[0],dy=e.clientY-start[1];
+    start=null;
+    if(dy>55&&dy>Math.abs(dx))return close();
+    if(Math.abs(dx)>36&&Math.abs(dx)>Math.abs(dy))return browseCapture(index+(dx>0?-1:1));
+  };
+  const strip=document.createElement("div");
+  strip.id="recentStrip";
+  captures.forEach((entry,i)=>{
+    const pick=button(strip,"Ảnh "+(i+1),()=>browseCapture(i));
+    active(pick,i===index);
+    const tiny=new Image();
+    tiny.src=entry.img;
+    tiny.alt="";
+    pick.replaceChildren(tiny);
+  });
+  box.append(strip);
+  strip.scrollLeft=strip.children[index].offsetLeft - strip.clientWidth/2 + 20;
+  details(item.desc);
+  const a = document.createElement("a");
+  a.href = item.img;
+  a.download = "NetGT-demo-"+(index+1)+".jpg";
+  a.innerHTML = icon("download") + "Lưu ảnh mô phỏng";
+  box.append(a);
+}
 listen("album", () => {
   if (!saved) return tips("Chụp thử để xem ảnh ở đây");
-  pop(saved.frame ? "Khung hình mô phỏng" : "Ảnh chụp thử");
-  const img = new Image();
-  img.src = saved.img;
-  img.alt = saved.desc;
-  $("content").append(img);
-  details(saved.desc);
-  const a = document.createElement("a");
-  a.href = saved.img;
-  a.download = "NetGT-demo.jpg";
-  a.innerHTML = icon("download") + "Lưu ảnh mô phỏng";
-  $("content").append(a);
+  reviewAt=captures.length-1;
+  browseCapture(reviewAt);
 });
 let down = null,
   span = 0,
@@ -1119,7 +1201,8 @@ function shift(dir) {
 }
 const view = $("view");
 view.onpointerdown = (e) => {
-  const p = { x: e.clientX, y: e.clientY };
+  const p = { x: e.clientX, y: e.clientY, ev: ex,
+    focused: reticle?.playState === "running" && !quickOpen() };
   view.setPointerCapture(e.pointerId);
   activePointers.set(e.pointerId, p);
   if (activePointers.size === 1) {
@@ -1135,6 +1218,16 @@ view.onpointerdown = (e) => {
 view.onpointermove = (e) => {
   if (!activePointers.has(e.pointerId)) return;
   activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  if (activePointers.size === 1 && !multi && down?.focused && !busy()) {
+    const dx=e.clientX-down.x, dy=e.clientY-down.y;
+    if (down.adjust || Math.abs(dy)>15 && Math.abs(dy)>Math.abs(dx)*1.6) {
+      down.adjust=true;
+      ex=clamp(down.ev-Math.round(dy/28), -6, 6);
+      transform();
+      tools();
+      return;
+    }
+  }
   if (activePointers.size === 2 && span) {
     setZ((base * distance()) / span);
     showDial();
@@ -1143,7 +1236,7 @@ view.onpointermove = (e) => {
 view.onpointercancel = (e) => activePointers.delete(e.pointerId);
 view.onpointerup = (e) => {
   activePointers.delete(e.pointerId);
-  if (multi || !down) return;
+  if (multi || !down || down.adjust) return;
   if ($("screen").classList.contains("clean")) {
     $("screen").classList.remove("clean");
     return;
@@ -1161,15 +1254,18 @@ view.onpointerup = (e) => {
   f.style.top = ((e.clientY - r.top) * 100) / r.height + "%";
   if (options9.suggest && mode === "night") tips("Giữ máy ổn định khi chụp đêm");
   reticle?.cancel();
+  const fixed = front || mode !== "gr" && zoom < .91;
+  if (fixed && options9.suggest) tips("Ống nét cố định · Đo sáng mô phỏng");
   reticle = animate(
     f,
     [
       { transform: "scale(1.4)", opacity: 1 },
-      { transform: "scale(1)", opacity: 1, offset: 0.13 },
-      { opacity: 1, offset: 0.84 },
+      { transform: "scale(1)", opacity: 1, offset: 0.09, borderColor: "#ffb500" },
+      { opacity: 1, offset: 0.11, borderColor: fixed ? "#ffb500" : "#71e2a4" },
+      { opacity: 1, offset: 0.9, borderColor: fixed ? "#ffb500" : "#71e2a4" },
       { opacity: 0 },
     ],
-    1400,
+    3000,
   );
 };
 view.onwheel = (e) => {
@@ -1249,6 +1345,7 @@ function reset() {
   resolution = 200;
   fps = 30;
   saved = null;
+  captures = [];
   show($("evbox"), false);
   show($("hint"), false);
   $("screen").classList.remove("clean");
@@ -1268,6 +1365,11 @@ listen("reset", () => {
 });
 window.addEventListener("keydown", (e) => {
   if ($("dialog").open || $("frameEditor").open) return;
+  if ($("popup").classList.contains("review") && ["ArrowLeft","ArrowRight"].includes(e.key)) {
+    browseCapture(reviewAt+(e.key==="ArrowRight"?1:-1));
+    return;
+  }
+  if (e.key === "Escape" && count) return shoot();
   if (e.key === "Escape" && activeSheet) {
     if (sheetPage === 3 && activeSheet === "preferences") preferences(0);
     else closeSheet();
@@ -1320,4 +1422,9 @@ if (mode === "photo" && !quickOpen()) {
   if (query.get("menu") === "1") quickMenu();
 }
 
-if (query.get("dial") === "1" && !quickOpen()) showDial(4500);
+if (query.get("tele") === "1" && mode === "photo" && !quickOpen()) {
+  load(2, true);
+  teleSample = true;
+  setZ(20);
+  showDial(12000);
+} else if (query.get("dial") === "1" && !quickOpen()) showDial(7500);

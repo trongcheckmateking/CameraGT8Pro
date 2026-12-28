@@ -56,10 +56,26 @@ final class Clarity {
       Shot shot,
       Engine engine)
       throws Exception {
+    return save(context, data, active, portrait, both, look, shot, engine, 1);
+  }
+
+  static Saved save(
+      Context context,
+      byte[] data,
+      boolean active,
+      boolean portrait,
+      boolean both,
+      Look look,
+      Shot shot,
+      Engine engine,
+      float cropFactor)
+      throws Exception {
+    boolean cropped = cropFactor > 1;
+    String fallback = cropped ? "Chỉ lưu JPEG gốc, chưa cắt zoom · " : "Giữ gốc · ";
     boolean spatial = shot != null && shot.light != Optics.Light.OFF;
     boolean print = shot != null && (shot.square || shot.xpan || shot.frame.paper != 0);
     boolean colored = look != null && look.active();
-    if (engine == Engine.GT && !active && !colored && !spatial && !print)
+    if (engine == Engine.GT && !active && !colored && !spatial && !print && !cropped)
       return original(context, data, "JPEG");
     Bitmap bmp = null;
     File temp = null;
@@ -68,16 +84,23 @@ final class Clarity {
       BitmapFactory.Options opt = new BitmapFactory.Options();
       opt.inJustDecodeBounds = true;
       BitmapFactory.decodeByteArray(data, 0, data.length, opt);
-      long pixels = (long) opt.outWidth * opt.outHeight;
-      if (pixels > 16500000
-          || pixels <= 0
-          || !Bitmap.Config.ARGB_8888.equals(opt.outConfig) && opt.outConfig != null
-          || opt.outColorSpace != null && !opt.outColorSpace.isSrgb())
-        return original(context, data, "Giữ gốc · kích thước / màu");
+      Rect roi = cropped ? PhotoZoom.center(opt.outWidth, opt.outHeight, cropFactor) : null;
+      long pixels =
+          roi == null ? (long) opt.outWidth * opt.outHeight : (long) roi.width() * roi.height();
+      boolean wide =
+          !Bitmap.Config.ARGB_8888.equals(opt.outConfig) && opt.outConfig != null
+              || opt.outColorSpace != null && !opt.outColorSpace.isSrgb();
+      if (pixels > 16500000 || pixels <= 0 || wide && !cropped)
+        return original(context, data, fallback + "kích thước / màu");
+      if (wide) {
+        opt.inPreferredColorSpace = ColorSpace.get(ColorSpace.Named.SRGB);
+        opt.inPreferredConfig = Bitmap.Config.ARGB_8888;
+        both = true;
+      }
       Runtime runtime = Runtime.getRuntime();
       long headroom = runtime.maxMemory() - runtime.totalMemory() + runtime.freeMemory();
       if (!Optics.memoryFits(pixels, print, headroom))
-        return original(context, data, "Giữ gốc · bộ nhớ thấp");
+        return original(context, data, fallback + "bộ nhớ thấp");
       opt.inJustDecodeBounds = false;
       ExifInterface src = new ExifInterface(new ByteArrayInputStream(data));
       if (shot != null) shot = shot.withExif(src);
@@ -88,7 +111,7 @@ final class Clarity {
       int skyShift = 0;
       if (active || spatial) {
         opt.inSampleSize = 8;
-        bmp = BitmapFactory.decodeByteArray(data, 0, data.length, opt);
+        bmp = PhotoZoom.decode(data, opt, roi);
         int[] hist = new int[256], row = new int[bmp.getWidth()];
         for (int y = 0; y < bmp.getHeight(); y++) {
           bmp.getPixels(row, 0, row.length, 0, y, row.length, 1);
@@ -119,38 +142,42 @@ final class Clarity {
         bmp.recycle();
         bmp = null;
       }
-      if (engine == Engine.GT && strength == 0 && !colored && !spatial && !print)
+      if (engine == Engine.GT && strength == 0 && !colored && !spatial && !print && !cropped)
         return original(context, data, "Giữ gốc · không cần chỉnh");
       opt.inSampleSize = 1;
-      opt.inMutable = true;
-      bmp = BitmapFactory.decodeByteArray(data, 0, data.length, opt);
+      boolean adjust = engine != Engine.GT || strength > 0 || colored || spatial || skyShift != 0;
+      opt.inMutable = adjust;
+      bmp = PhotoZoom.decode(data, opt, roi);
       if (android.os.Build.VERSION.SDK_INT >= 34 && bmp.hasGainmap()) {
-        if (!print) return original(context, data, "Giữ gốc · HDR");
+        if (!print && !cropped) return original(context, data, "Giữ gốc · HDR");
         both = true;
         bmp.setGainmap(null);
       }
       int w = bmp.getWidth(), h = bmp.getHeight();
-      FilmCube render = engine == Engine.GT ? null : FilmCube.render(engine);
-      FilmCube cube = colored ? FilmCube.forRecipe(look.recipe) : null;
-      int[] block = new int[w * 64], map = Tone.offsets(strength);
-      int[] strip = spatial ? new int[w * 66] : null, carry = spatial ? new int[w] : null;
-      for (int y = 0; y < h; y += 64) {
-        int count = Math.min(64, h - y);
-        if (spatial) {
-          bmp.getPixels(strip, w, w, 0, y, w, count);
-          if (y == 0) System.arraycopy(strip, w, strip, 0, w);
-          else System.arraycopy(carry, 0, strip, 0, w);
-          if (y + count < h) bmp.getPixels(strip, (count + 1) * w, w, 0, y + count, w, 1);
-          else System.arraycopy(strip, count * w, strip, (count + 1) * w, w);
-          System.arraycopy(strip, count * w, carry, 0, w);
-          profile.rows(strip, block, w, count);
-        } else bmp.getPixels(block, 0, w, 0, y, w, count);
-        if (skyShift != 0)
-          for (int k = 0; k < w * count; k++) block[k] = Optics.Sky.adjust(block[k], skyShift);
-        if (strength > 0) for (int k = 0; k < w * count; k++) block[k] = Tone.adjust(block[k], map);
-        if (render != null) render.apply(block, w * count, 100, 0, 0);
-        if (colored) cube.apply(block, w * count, look.amount, look.tone, look.chroma);
-        bmp.setPixels(block, 0, w, 0, y, w, count);
+      if (adjust) {
+        FilmCube render = engine == Engine.GT ? null : FilmCube.render(engine);
+        FilmCube cube = colored ? FilmCube.forRecipe(look.recipe) : null;
+        int[] block = new int[w * 64], map = Tone.offsets(strength);
+        int[] strip = spatial ? new int[w * 66] : null, carry = spatial ? new int[w] : null;
+        for (int y = 0; y < h; y += 64) {
+          int count = Math.min(64, h - y);
+          if (spatial) {
+            bmp.getPixels(strip, w, w, 0, y, w, count);
+            if (y == 0) System.arraycopy(strip, w, strip, 0, w);
+            else System.arraycopy(carry, 0, strip, 0, w);
+            if (y + count < h) bmp.getPixels(strip, (count + 1) * w, w, 0, y + count, w, 1);
+            else System.arraycopy(strip, count * w, strip, (count + 1) * w, w);
+            System.arraycopy(strip, count * w, carry, 0, w);
+            profile.rows(strip, block, w, count);
+          } else bmp.getPixels(block, 0, w, 0, y, w, count);
+          if (skyShift != 0)
+            for (int k = 0; k < w * count; k++) block[k] = Optics.Sky.adjust(block[k], skyShift);
+          if (strength > 0)
+            for (int k = 0; k < w * count; k++) block[k] = Tone.adjust(block[k], map);
+          if (render != null) render.apply(block, w * count, 100, 0, 0);
+          if (colored) cube.apply(block, w * count, look.amount, look.tone, look.chroma);
+          bmp.setPixels(block, 0, w, 0, y, w, count);
+        }
       }
       if (print) {
         Bitmap paper =
@@ -199,6 +226,7 @@ final class Clarity {
           (shot != null && shot.xpan ? "_XPAN" : shot != null && shot.square ? "_SQ" : "")
               + (shot != null && shot.frame.paper > 0 ? "_FRAME" : "")
               + (colored ? "_" + look.code : "");
+      if (cropped) suffix += "_Z" + Math.round(shot.zoom * 10);
       if (suffix.isEmpty())
         suffix = engine != Engine.GT ? "_" + engine.name() : profile != null ? "_GT" : "_TRONG";
       dst.setAttribute(
@@ -210,6 +238,7 @@ final class Clarity {
               + " D"
               + strength
               + profileTag
+              + (cropped ? " CROP" + cropFactor + "x" : "")
               + (colored ? " " + look.metadata() : "")
               + suffix);
       dst.saveAttributes();
@@ -218,7 +247,8 @@ final class Clarity {
       if (both) copy = MediaFiles.save(context, "jpg", base + "_GOC", out -> out.write(data));
       return new Saved(
           MediaFiles.save(context, "jpg", base + suffix, out -> Files.copy(image.toPath(), out)),
-          (shot != null && shot.xpan ? "XPan · " : "")
+          (cropped ? "Zoom số " + Math.round(shot.zoom * 10) / 10f + "× · " : "")
+              + (shot != null && shot.xpan ? "XPan · " : "")
               + (colored ? look.code + " · " : "")
               + (profile != null
                   ? (shot.physical ? "" : "≈")
@@ -227,8 +257,8 @@ final class Clarity {
                   : print ? "Khung" : colored ? look.name : "Trong · " + strength)
               + (both ? " + gốc" : ""));
     } catch (Exception | OutOfMemoryError error) {
-      if (copy != null) return new Saved(copy, "Giữ gốc · bỏ qua xử lý");
-      return original(context, data, "Giữ gốc · bỏ qua xử lý");
+      if (copy != null) return new Saved(copy, fallback + "bỏ qua xử lý");
+      return original(context, data, fallback + "bỏ qua xử lý");
     } finally {
       if (bmp != null) bmp.recycle();
       if (temp != null) temp.delete();
