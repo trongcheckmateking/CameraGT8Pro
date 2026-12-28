@@ -6,6 +6,8 @@
 
 ## Bản 0.14.0
 
+[Tải APK 0.14.0](https://raw.githubusercontent.com/trongcheckmateking/CameraGT8Pro/v0.14.0/releases/v0.14.0/NetGT-Lab-0.14.0.apk) · [SHA-256](releases/v0.14.0/NetGT-Lab-0.14.0.sha256) · [Ghi chú phát hành](https://github.com/trongcheckmateking/CameraGT8Pro/releases/tag/v0.14.0)
+
 - Mở **Ảnh** trên camera sau. Chạm một mốc hoặc giữ hàng tiêu cự để mở vòng. Chọn nhanh **1×, 20×, 60×, 120×** hoặc kéo liên tục. Trên RMX5200 đã khảo sát, Camera2 cho ứng dụng điều khiển đến 20×. Phần còn lại dùng [cắt giữa ảnh JPEG](docs/zoom.md). Càng zoom xa càng còn ít điểm ảnh.
 - Chạm vào chủ thể rồi vuốt dọc khi dấu lấy nét còn hiện để chỉnh EV nếu camera cho phép. Khi đang hẹn giờ, nhấn lại nút chụp hoặc Quay lại để hủy.
 - Bản web có thể xem lại 12 ảnh chụp thử gần nhất trong bộ nhớ của trang. Chạm ảnh thu nhỏ, vuốt ngang để đổi ảnh, vuốt xuống để đóng. Lưu ảnh cần giữ trước khi tải lại trang.
@@ -160,4 +162,4 @@ Mở `dist/index.html` để thử ảnh mẫu hoặc chọn ảnh cục bộ. M
 
 ## Phát hành và xem thử
 
-Với mỗi phiên bản, kiểm tra chữ ký, mã phiên bản APK, các bài thử Android và giao diện web. Đẩy mã nguồn lên GitHub, đính kèm APK đã ký cùng tệp SHA-256 vào [GitHub Releases](https://github.com/trongcheckmateking/CameraGT8Pro/releases) theo thẻ `vX.Y.Z`. Tải lại APK để đối chiếu mã băm. Sau đó phục vụ bản web cùng phiên bản, kiểm tra trên màn hình điện thoại và máy tính, rồi gửi đường dẫn xem thử trước liên kết tải. Không đưa khóa ký hay báo cáo riêng của thiết bị vào gói phát hành.
+Với mỗi phiên bản, kiểm tra chữ ký, mã phiên bản APK, các bài thử Android và giao diện web. Đẩy mã nguồn lên GitHub, đính kèm APK đã ký cùng tệp SHA-256 vào [GitHub Releases](https://github.com/trongcheckmateking/CameraGT8Pro/releases) theo thẻ `vX.Y.Z`. Nếu dịch vụ đính kèm tệp không khả dụng, lưu hai tệp trong `releases/vX.Y.Z/` và đặt liên kết đến đúng phiên bản trong ghi chú phát hành. Tải lại APK để đối chiếu mã băm. Sau đó phục vụ bản web cùng phiên bản, kiểm tra trên màn hình điện thoại và máy tính, rồi gửi đường dẫn xem thử trước liên kết tải. Không đưa khóa ký hay báo cáo riêng của thiết bị vào gói phát hành.
